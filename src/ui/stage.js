@@ -1,10 +1,13 @@
 // The world on screen: camera, pointer, touch and keyboard.
 import { $, choice, press } from './dom.js';
+import { orbit, project } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
 const LOOK = 'look';
 const BRUSH = 6; // radius in world units
+const REACH = 40; // how far from a drone a tap still picks it, in CSS pixels
 const canvas = $('view');
+const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const wrap = (v, size) => ((v % size) + size) % size;
 
 export class Stage {
@@ -29,7 +32,8 @@ export class Stage {
   }
 
   /** A camera for a new session. */
-  static camera(env) {
+  static camera(env, scene) {
+    if (scene.space) return { ...scene.space, picked: 0, follow: false };
     const [x0, y0, x1, y1] = env.bounds;
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: canvas.clientWidth < 600 ? 2.4 : 3.2, picked: 0, follow: false };
   }
@@ -37,6 +41,7 @@ export class Stage {
   /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel. */
   view(width, height, ratio) {
     const { camera, env, renderer } = this.current();
+    if (renderer.scene.space) return { ...camera, follow: camera.follow && !this.hurry };
     const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
     if (renderer.scene.fit) return { ...base, ...renderer.scene.fit(width, height) };
     // Never show more than one copy of a world that wraps around.
@@ -53,7 +58,7 @@ export class Stage {
     const options = [{ value: LOOK, label: t('look') }, ...brushes.map((b) => ({ value: b.id, label: pick(b.label) }))];
     choice($('tools'), options, this.tool, (tool) => this.#use(tool));
     this.#use(this.tool);
-    canvas.setAttribute('aria-label', t(this.scene.fit ? 'canvasFit' : 'canvas'));
+    canvas.setAttribute('aria-label', t(this.scene.space ? 'canvasSpace' : this.scene.fit ? 'canvasFit' : 'canvas'));
   }
 
   draw() {
@@ -62,9 +67,14 @@ export class Stage {
 
   zoom(factor) {
     const { camera } = this.current();
+    if (this.scene.space) {
+      if (camera.follow) camera.near = clamp(camera.near / factor, 2, 40);
+      else camera.far = clamp(camera.far / factor, 8, 60);
+      return;
+    }
     // Start from what is on screen, which may be closer than the camera asks for.
     const shown = this.view(canvas.width, canvas.height, this.ratio).scale / this.ratio;
-    camera.scale = Math.min(24, Math.max(1, shown * factor));
+    camera.scale = clamp(shown * factor, 1, 24);
   }
 
   #use(tool) {
@@ -124,6 +134,11 @@ export class Stage {
   #pan(dx, dy) {
     if (this.scene.fit) return;
     const { camera, env } = this.current();
+    if (this.scene.space) {
+      camera.yaw += dx * 0.006;
+      camera.pitch = clamp(camera.pitch - dy * 0.005, 0.03, 1.5);
+      return;
+    }
     if (camera.follow) return void this.#stopFollowing();
     const scale = this.view(canvas.width, canvas.height, this.ratio).scale / this.ratio;
     camera.x = wrap(camera.x + dx / scale, env.bounds[2]);
@@ -146,6 +161,7 @@ export class Stage {
   async #pickNear(e) {
     const session = this.current();
     const { camera, lab, env, renderer } = session;
+    if (renderer.scene.space) return this.#pickInSpace(session, e);
     const all = await renderer.scene.positions(lab);
     // While following, the camera is wherever the agent is.
     if (camera.follow && !this.hurry) [camera.x, camera.y] = all.subarray(camera.picked * 2);
@@ -158,6 +174,26 @@ export class Stage {
       if (d < near) [best, near] = [i, d];
     }
     this.#choose(session, best);
+  }
+
+  /** Follows the drone under the pointer. Where there is none, goes back to the whole scene. */
+  async #pickInSpace(session, e) {
+    const { camera, lab, renderer } = session;
+    if (!e && camera.follow) return void (camera.follow = false);
+    const box = canvas.getBoundingClientRect();
+    const pointer = e ? [e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2] : [0, 0];
+    const at = await renderer.scene.positions(lab);
+    const view = this.view(box.width, box.height, 1);
+    const target = view.follow ? at(camera.picked) : renderer.scene.target;
+    const axes = orbit(view, box.width, box.height);
+    let best = null, near = e ? REACH : Infinity;
+    for (let i = 0; i < lab.sim.n; i++) {
+      const spot = project(axes, target, at(i));
+      const d = spot ? Math.hypot(spot[0] - pointer[0], spot[1] - pointer[1]) : Infinity;
+      if (d < near) [best, near] = [i, d];
+    }
+    if (best === null) camera.follow = false;
+    else this.#choose(session, best);
   }
 
   #choose({ camera, renderer }, agent) {
