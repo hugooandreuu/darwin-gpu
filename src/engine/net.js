@@ -50,7 +50,7 @@ export function fromJSON(data) {
     throw new Error('Brain file has an invalid shape');
   if (![sensors, actions].every((l) => Array.isArray(l) && l.every((x) => typeof x === 'string')))
     throw new Error('Brain file is missing its sensors or actions');
-  if (!Array.isArray(weights) || weights.length !== weightCount(shape) || !weights.every(Number.isFinite))
+  if (!Array.isArray(weights) || weights.length !== weightCount(shape) || !weights.every((w) => Number.isFinite(w) && Number.isFinite(Math.fround(w))))
     throw new Error('Brain file has the wrong number of weights');
   return { ...data, weights: Float32Array.from(weights) };
 }

@@ -67,7 +67,7 @@ fn cell(p:vec2f)->u32{let q=vec2u(vec2i(floor(p))&vec2i(i32(G)-1));return q.y*G+
   atomicStore(&crowd[i],0u);
   var here=atomicLoad(&grid[i]);
   let patch_=(id.y/16u)*(G/16u)+id.x/16u;
-  let kind=unit(hash3(patch_,(p.step+hash(patch_)%3000u)/3000u,p.seed>>16u));
+  let kind=unit(hash3(patch_,(p.step+hash(patch_)%3000u)/3000u,hash(p.seed)));
   if(here==0u && kind<0.056 && unit(hash3(i,p.step,p.seed^77u))<0.04){
     here=select(2u,1u,kind<0.04); atomicStore(&grid[i],here);
   }
@@ -96,7 +96,7 @@ fn env_sense(i:u32,s:S)->Obs{
   return o;
 }
 fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
-  let dir=(*s).dir+0.35*a[0]; let speed=0.25*(a[1]+1.0);
+  let before=cell((*s).pos); let dir=(*s).dir+0.35*a[0]; let speed=0.25*(a[1]+1.0);
   let next=((*s).pos+speed*vec2f(cos(dir),sin(dir))+f32(G))%f32(G);
   let c=cell(next); let what=atomicLoad(&grid[c]);
   (*s).dir=dir%6.2831853; (*s).speed=speed; (*s).fed*=0.96;
@@ -104,7 +104,7 @@ fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   if(what==1u||what==2u){
     if(atomicCompareExchangeWeak(&grid[c],what,0u).exchanged){(*r)[what-1u]=1.0; (*s).fed=select(-1.0,1.0,what==1u);}
   }
-  (*r)[2]=speed*0.02; (*r)[3]=min(f32(atomicLoad(&crowd[c]))-1.0,3.0)*0.02;
+  (*r)[2]=speed*0.02; (*r)[3]=min(f32(atomicLoad(&crowd[c]))-f32(c==before),3.0)*0.02; // not counting itself
   return false;
 }`,
 };

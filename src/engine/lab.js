@@ -24,7 +24,7 @@ export class Lab {
    *   `rewards` ({termId: weight}). Anything missing uses the environment's defaults.
    */
   static async create(device, env, options = {}) {
-    const o = { ...DEFAULTS, ...options };
+    const o = { ...DEFAULTS, ...options, mutation: { ...DEFAULTS.mutation, ...options.mutation } };
     const on = (list) => list.filter((x) => x.on !== false).map((x) => x.id);
     // Keep the environment's order: it decides which weight belongs to which input.
     const chosen = (all, ids) => all.filter((x) => ids.includes(x.id)).map((x) => x.id);
@@ -62,10 +62,12 @@ export class Lab {
   }
 
   #begin() {
+    this.epoch = (this.epoch ?? 0) + 1; // tells a generation that was still closing to give up
     this.generation = 0;
     this.history = [];
     this.top = null;
     this.sim.reset({ seed: this.options.seed });
+    this.probedAt = this.sim.step;
   }
 
   /** Progress of the current generation, 0 to 1. */
@@ -76,16 +78,20 @@ export class Lab {
   /**
    * Advances up to `steps`, never past the end of the generation.
    * Resolves to the new history entry when a generation ends, or to null.
+   * Does nothing while the previous generation is still closing.
    */
   async tick(steps) {
+    if (this.closing === this.epoch) return null;
     const left = this.env.episode - (this.sim.step % this.env.episode);
     this.sim.run(Math.min(steps, left));
     return steps >= left ? this.#evolve() : null;
   }
 
   async #evolve() {
-    const { sim, terms, options: o } = this;
+    const { sim, terms, options: o, epoch } = this;
+    this.closing = epoch;
     const totals = await sim.readTotals();
+    if (epoch !== this.epoch) return null; // restarted meanwhile
     const fit = fitness(totals, terms, this.rewards);
     const order = rank(fit);
     const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
@@ -100,8 +106,11 @@ export class Lab {
     // Elites sit untouched in the first slots, best first.
     this.top = Math.max(1, Math.round(sim.n * o.elite));
     this.generation++;
-    sim.clearTotals();
-    sim.seed = (o.seed + this.generation) >>> 0; // new starting points every generation
+    // Everybody starts afresh: a brain must not inherit the luck of whoever had its slot.
+    // The world stays, with its food and whatever the user has painted.
+    sim.reset({ seed: o.seed + this.generation, keepWorld: true });
+    this.probedAt = sim.step;
+    this.closing = 0;
     return entry;
   }
 
@@ -112,8 +121,8 @@ export class Lab {
   }
 
   /** A second world, same size, so testing never disturbs the one being trained. */
-  async #testSim() {
-    return (this.tester ??= await Sim.create(this.device, this.env, this.options));
+  #testSim() {
+    return (this.tester ??= Sim.create(this.device, this.env, this.options));
   }
 
   async #trial(weights, seed, mask = 0) {
@@ -126,22 +135,20 @@ export class Lab {
   }
 
   /**
-   * The best brain found so far. One good score can be luck, so the finalists
-   * play again, many copies each, in a world none of them has seen.
+   * The best brain found so far. One good score can be luck, or come from living
+   * off the others, so each finalist plays again in a new world full of its own copies.
    */
-  async champion(finalists = 32) {
+  async champion(finalists = 16) {
     if (!this.top) throw new Error('Finish at least one generation first');
     const { W, n } = this.sim;
     const k = Math.min(finalists, this.top);
     const brains = new Float32Array(await this.sim.read(this.sim.weights, 0, k * W * 4));
-    const fit = fitness(await this.#trial(brains, PICK_SEED), this.terms, this.rewards);
     const score = new Float32Array(k);
-    const copies = new Float32Array(k);
-    for (let i = 0; i < n; i++) {
-      score[i % k] += fit[i];
-      copies[i % k]++;
+    for (let i = 0; i < k; i++) {
+      const totals = await this.#trial(brains.subarray(i * W, (i + 1) * W), PICK_SEED);
+      score[i] = fitness(totals, this.terms, this.rewards).reduce((a, b) => a + b, 0) / n;
     }
-    const best = rank(score.map((s, i) => s / copies[i]))[0];
+    const best = rank(score)[0];
     return brains.slice(best * W, (best + 1) * W);
   }
 
@@ -166,13 +173,14 @@ export class Lab {
     return out;
   }
 
-  /** What agent `i` is sensing, thinking and doing right now. */
+  /** What agent `i` is sensing, thinking and doing right now, or null until it takes a step. */
   async inspect(i) {
     const { sim, env } = this;
     if (sim.probe !== i) {
       sim.probe = i;
-      return null; // the numbers arrive with the next step
+      this.probedAt = sim.step;
     }
+    if (sim.step === this.probedAt) return null; // the numbers arrive with the next step
     const { at, size } = sensorLayout(env);
     const live = sim.live;
     const [raw, weights] = await Promise.all([sim.read(sim.buffers.info, sim.n * 4), sim.readBrain(i)]);
@@ -214,6 +222,6 @@ export class Lab {
 
   destroy() {
     this.sim.destroy();
-    this.tester?.destroy();
+    this.tester?.then((sim) => sim.destroy());
   }
 }

@@ -15,9 +15,9 @@ export function serve(port = 0, onPost) {
       res.end();
       return onPost(req.url, Buffer.concat(chunks));
     }
-    const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
-    const file = path.join(ROOT, name.endsWith('/') ? `${name}index.html` : name);
     try {
+      const name = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+      const file = path.join(ROOT, name.endsWith('/') ? `${name}index.html` : name);
       if (!file.startsWith(ROOT + path.sep)) throw new Error('outside');
       const body = await readFile(file);
       res.writeHead(200, { 'content-type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(body);

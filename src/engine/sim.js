@@ -107,25 +107,19 @@ export class Sim {
     this.device.queue.writeBuffer(this.buffers.params, 0, data);
   }
 
-  /** Puts every agent at its start and empties the world. */
-  reset({ seed = this.seed, vary = false } = {}) {
-    Object.assign(this, { seed: seed >>> 0, vary, step: 0 });
+  /** Puts every agent at its start, with no rewards, and empties the world unless told to keep it. */
+  reset({ seed = this.seed, vary = false, keepWorld = false } = {}) {
+    Object.assign(this, { seed: seed >>> 0, vary });
+    if (!keepWorld) this.step = 0;
     this.#params(1);
     const enc = this.device.createCommandEncoder();
-    for (const b of Object.values(this.envBuffers)) enc.clearBuffer(b);
+    if (!keepWorld) for (const b of Object.values(this.envBuffers)) enc.clearBuffer(b);
     const pass = enc.beginComputePass();
     pass.setPipeline(this.pipes.init);
     pass.setBindGroup(0, this.groups[this.live], [0]);
     pass.setBindGroup(1, this.worldGroup);
     pass.dispatchWorkgroups(Math.ceil(this.n / 64));
     pass.end();
-    this.device.queue.submit([enc.finish()]);
-  }
-
-  /** Forgets the rewards collected so far; agents and world stay where they are. */
-  clearTotals() {
-    const enc = this.device.createCommandEncoder();
-    enc.clearBuffer(this.buffers.totals);
     this.device.queue.submit([enc.finish()]);
   }
 

@@ -14,35 +14,58 @@ try {
   device.onuncapturederror = (e) => out.failed.push(`WebGPU: ${e.error.message.slice(0, 600)}`);
   out.gpu = `${adapter.info.vendor} ${adapter.info.architecture}`;
 
+  const seeds = q.get('seed') ? [+q.get('seed')] : [1, 2, 3];
+  const generations = +q.get('gens') || 60;
   for (const env of environments) {
     if (q.get('env') && q.get('env') !== env.id) continue;
-    const r = (out[env.id] = {});
-    const lab = await Lab.create(device, env, { seed: +q.get('seed') || 1 });
-    r.weights = lab.sim.W;
+    for (const seed of seeds) {
+      const r = (out[`${env.id} seed ${seed}`] = {});
+      const lab = await Lab.create(device, env, { seed });
 
-    // The shader and the CPU version of the network must agree.
-    await lab.inspect(5);
-    await lab.tick(10);
-    const seen = await lab.inspect(5);
-    const gap = Math.max(...seen.output.map((v, i) => Math.abs(v - seen.gpuOutput[i])));
-    r.cpuGpuGap = +gap.toExponential(1);
-    check(gap < 1e-3, `${env.id}: CPU and GPU networks disagree by ${gap}`);
+      // The shader and the CPU version of the network must agree.
+      check((await lab.inspect(5)) === null, `${env.id}: inspect answered before the first step`);
+      await lab.tick(10);
+      const seen = await lab.inspect(5);
+      const gap = Math.max(...seen.output.map((v, i) => Math.abs(v - seen.gpuOutput[i])));
+      check(gap < 1e-3, `${env.id}: CPU and GPU networks disagree by ${gap}`);
 
-    const generations = +q.get('gens') || 60;
-    const t0 = performance.now();
-    while (lab.generation < generations) await lab.tick(1e9);
-    r.seconds = +((performance.now() - t0) / 1000).toFixed(1);
-    r.msPerStep = +((performance.now() - t0) / (generations * env.episode)).toFixed(3);
-    r.curve = lab.history.filter((_, i) => i % Math.ceil(generations / 8) === 0 || i === generations - 1).map((h) => [h.generation, +h.best.toFixed(1), +h.mean.toFixed(1), +h.metric.toFixed(3)]);
+      const t0 = performance.now();
+      while (lab.generation < generations) await lab.tick(1e9);
+      r.msPerStep = +((performance.now() - t0) / (generations * env.episode)).toFixed(3);
+      r.training = lab.history.filter((_, i) => i % 15 === 0 || i === generations - 1).map((h) => +h.metric.toFixed(2)).join(' → ');
 
-    const brain = await lab.champion();
-    r.eval = await lab.evaluate(brain, { without: lab.options.sensors });
-    check(r.eval.champion > r.eval.random * 1.5 + 0.01, `${env.id}: the champion does not beat random brains`);
-    if (env.id === 'creatures') { lab.paint(100, 100, 8, 3); lab.paint(2, 2, 6, 1); await lab.tick(5); }
-    lab.startFrom(brain);
-    await lab.tick(1e9);
-    r.restartedMetric = +lab.history[0].metric.toFixed(3);
-    lab.destroy();
+      const t1 = performance.now();
+      const brain = await lab.champion();
+      const e = await lab.evaluate(brain, { without: lab.options.sensors });
+      r.testSeconds = +((performance.now() - t1) / 1000).toFixed(1);
+      r.champion = +e.champion.toFixed(2);
+      r.random = +e.random.toFixed(2);
+      r.without = Object.entries(e.without).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
+      check(e.champion > e.random * 1.5 + 0.01, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+
+      // Same brain everywhere, same start: a new generation must not favour any slot.
+      if (!env.world) {
+        lab.sim.setWeights(brain);
+        lab.sim.run(100);
+        lab.sim.reset({ seed: 9, keepWorld: true });
+        lab.sim.run(env.episode);
+        const totals = await lab.sim.readTotals();
+        const terms = env.rewards.length;
+        check(totals.every((v, i) => v === totals[i % terms]), `${env.id}: identical brains scored differently`);
+      }
+
+      // Overlapping calls: only one closes the generation, and a restart cancels it.
+      lab.restart();
+      const both = await Promise.all([lab.tick(1e9), lab.tick(1e9)]);
+      check(both.filter(Boolean).length === 1 && lab.generation === 1, `${env.id}: overlapping ticks`);
+      const late = lab.tick(1e9);
+      lab.startFrom(brain);
+      check((await late) === null && lab.generation === 0, `${env.id}: a restart did not cancel the generation`);
+      if (env.paint) lab.paint(100, 100, 8, 3);
+      await lab.tick(1e9);
+      check(lab.generation === 1, `${env.id}: stuck after a restart`);
+      lab.destroy();
+    }
   }
 } catch (e) {
   out.error = String(e.stack || e);
