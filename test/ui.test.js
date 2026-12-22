@@ -5,7 +5,6 @@ import { readBrain } from '../src/ui/files.js';
 import { toJSON, weightCount } from '../src/engine/net.js';
 
 test('the verdict tells learning from luck', () => {
-  assert.equal(verdict({ champion: 40, random: 5, without: { a: 4, b: 39 } }).times, 8);
   assert.equal(verdict({ champion: 40, random: 5, without: { a: 4, b: 39 } }).needs, 'a');
   assert.equal(verdict({ champion: 40, random: 5, without: { a: 39, b: 48 } }).hinders, 'b');
   assert.equal(verdict({ champion: 5.2, random: 5, without: {} }).level, 'same');
@@ -19,15 +18,17 @@ test('a tiny advantage is not called learning', () => {
   assert.equal(verdict({ champion: 0.12, random: 0, without: { a: 0.1 } }, 0.1).needs, null);
 });
 
-test('"times more" is not claimed when chance scores nothing', () => {
-  const v = verdict({ champion: 0.8, random: 0, without: { a: 0.8 } });
-  assert.deepEqual([v.level, v.times, v.needs], ['better', null, null]);
-  assert.equal(verdict({ champion: 18.9, random: 0.06, without: { a: 1 } }, 2).times, null, 'nor when it scores next to nothing');
+test('beating chance is not called learning unless it also beats the best of the first generation', () => {
+  const learned = (first) => verdict({ champion: 70, random: 17, first, without: {} }, 5).learned;
+  assert.deepEqual([learned(60), learned(66), learned(75), learned(null)], [true, false, false, false]);
+  assert.equal(verdict({ champion: 70, random: 17, first: 66, without: {} }, 5).level, 'better');
+  assert.equal(verdict({ champion: 0, random: 0, first: 0, without: {} }).learned, false);
+  assert.equal(verdict({ champion: 1, random: 17, first: 0, without: {} }).learned, false, 'worse than chance');
 });
 
 test('"no sense is essential" is only said when it is true', () => {
   assert.equal(verdict({ champion: 40, random: 5, without: { a: 39, b: 41 } }).steady, true);
-  assert.deepEqual(verdict({ champion: 6, random: 0, without: { a: 3.6, b: 6 } }, 5), { level: 'better', times: null, needs: null, hinders: null, steady: false });
+  assert.deepEqual(verdict({ champion: 6, random: 0, without: { a: 3.6, b: 6 } }, 5), { level: 'better', learned: false, needs: null, hinders: null, steady: false });
   assert.equal(verdict({ champion: 40, random: 5, without: { a: 39, b: 48 } }).steady, false);
 });
 

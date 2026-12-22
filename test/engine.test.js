@@ -49,6 +49,14 @@ test('state layout follows WGSL alignment', () => {
   assert.deepEqual(stateLayout([['pos', 'vec3f'], ['a', 'f32'], ['b', 'vec3f'], ['c', 'vec4f'], ['d', 'u32']]), { at: { pos: 0, a: 12, b: 16, c: 32, d: 48 }, stride: 64 });
 });
 
+test('a drone gains nothing by crossing a ring or two, crashing and starting again', () => {
+  const { metric, rewards } = environments.find((e) => e.id === 'drone');
+  const [n, lives] = [100, 20];
+  assert.equal(metric.of({ rings: n * lives, failed: n * (lives - 1) }, n), 1, 'one ring per attempt, however many attempts');
+  const weight = Object.fromEntries(rewards.map((r) => [r.id, r.weight]));
+  assert.ok(2 * weight.rings + weight.failed < 0);
+});
+
 for (const env of environments) {
   test(`${env.id} fulfils the environment contract`, () => {
     for (const list of [env.sensors, env.actions, env.rewards]) {

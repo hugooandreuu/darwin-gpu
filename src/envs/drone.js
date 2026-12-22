@@ -59,7 +59,7 @@ const DT=0.02; const G=9.81;
 fn env_init(i:u32,seed:u32)->S{
   let r=hash(seed); let f=vec4f(unit(hash(r+1u)),unit(hash(r+2u)),unit(hash(r+3u)),unit(hash(r+4u)))*2.0-1.0;
   // The whole population shares a circuit while training, and each one gets its own in the exam.
-  let course=select(p.seed,seed,p.vary==1u);
+  let course=select(p.seed,seed,p.phase!=0u);
   let axis=ring_axis(course,0u); let half=0.5*(atan2(axis.x,axis.z)+0.5*f.w);
   let att=normalize(vec4f(0.15*f.x,sin(half),0.15*f.y,cos(half)));
   return S(ring_at(course,0u)-axis*5.0+f.xyz*vec3f(0.8,0.6,0.8),0u,vec3f(0.0),course,att,vec3f(0.0),unit(hash(i)),0.5);

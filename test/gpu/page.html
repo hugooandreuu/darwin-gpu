@@ -23,9 +23,11 @@ try {
       const lab = await Lab.create(device, env, { seed });
 
       // The shader and the CPU version of the network must agree.
-      check((await lab.inspect(5)) === null, `${env.id}: inspect answered before the first step`);
       await lab.tick(10);
+      const before = await lab.sim.read(lab.sim.buffers.state);
       const seen = await lab.inspect(5);
+      const after = new Uint32Array(await lab.sim.read(lab.sim.buffers.state));
+      check(lab.sim.step === 10 && new Uint32Array(before).every((v, i) => v === after[i]), `${env.id}: looking at an agent moved the world`);
       const gap = Math.max(...seen.output.map((v, i) => Math.abs(v - seen.gpuOutput[i])));
       check(gap < 1e-3, `${env.id}: CPU and GPU networks disagree by ${gap}`);
 
@@ -40,10 +42,22 @@ try {
       r.testSeconds = +((performance.now() - t1) / 1000).toFixed(1);
       r.champion = +e.champion.toFixed(2);
       r.random = +e.random.toFixed(2);
+      r.bestOfFirst = +e.first.toFixed(2);
       r.without = Object.entries(e.without).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
       const { margin } = env.metric;
       check(e.champion - e.random >= margin, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+      check(e.champion > e.first, `${env.id}, seed ${seed}: evolving adds nothing to choosing among random brains`);
       check(e.champion - Math.min(...Object.values(e.without)) >= margin, `${env.id}, seed ${seed}: blocking its senses changes nothing`);
+
+      // The exam must not repeat a start used for training or choosing: the phase goes in the top two bits of its seed.
+      const { at, stride } = lab.sim.layout;
+      if ('course' in at) {
+        const phases = async (sim) => {
+          const state = new Uint32Array(await sim.read(sim.buffers.state));
+          return [...new Set(Array.from({ length: sim.n }, (_, i) => state[(i * stride + at.course) / 4] >>> 30))].join();
+        };
+        check((await phases(lab.sim)) === '0' && (await phases(await lab.tester)) === '2', `${env.id}: training and exam share starts`);
+      }
 
       // Same seed, same history. In a shared world the GPU decides who eats first.
       if (!env.world) {

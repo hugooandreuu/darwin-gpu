@@ -4,12 +4,12 @@ import { count, local, pick, t } from './i18n.js';
 
 const SIZES = [4, 8, 12, 24];
 
-/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed. */
-export function showExperiment(session, onBuild) {
+/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, `onReward()` when a reward moves. */
+export function showExperiment(session, onBuild, onReward) {
   const { env, lab } = session;
   const { sensors, actions, hidden } = lab.options;
   const draft = { sensors: [...sensors], actions: [...actions], hidden };
-  const again = () => showExperiment(session, onBuild);
+  const again = () => showExperiment(session, onBuild, onReward);
 
   const changed = () => {
     const now = [draft.sensors, draft.actions, draft.hidden];
@@ -54,14 +54,14 @@ export function showExperiment(session, onBuild) {
     });
   showSizes();
 
-  refill($('rewards'), ...env.rewards.map((r) => slider(r, lab.rewards)));
+  refill($('rewards'), ...env.rewards.map((r) => slider(r, lab.rewards, onReward)));
 }
 
 /** A slider that fills from zero: to the right it rewards, to the left it punishes. */
-function slider({ id, label, min, max }, rewards) {
+function slider({ id, label, min, max }, rewards, onReward) {
   const at = (v) => `${((v - min) / (max - min)) * 100}%`;
   const value = el('output');
-  const input = el('input', { type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => set(+input.value) });
+  const input = el('input', { type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => (set(+input.value), onReward()) });
   const set = (v) => {
     rewards[id] = v;
     const word = t(v > 0 ? 'prize' : v < 0 ? 'penalty' : 'ignored');

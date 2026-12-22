@@ -67,11 +67,14 @@ function open(next) {
   showAll();
 }
 
+/** Changes when the best brain may be another one. A loaded one stays the best until a generation has been trained. */
+const versionOf = ({ lab }) => (lab.generation ? `${lab.generation} ${JSON.stringify(lab.rewards)}` : 'loaded');
+
 /** The best brain of a session so far. The loaded one counts until a generation has been trained. */
 async function champion(of) {
   const { lab, loaded } = of;
   if (!lab.generation) return loaded;
-  const key = `${lab.generation} ${JSON.stringify(lab.rewards)}`;
+  const key = versionOf(of);
   if (of.champion?.key !== key) of.champion = { key, brain: await lab.champion() };
   return of.champion.brain;
 }
@@ -123,13 +126,8 @@ async function look(now) {
   const key = () => `${camera.picked} ${lab.sim.step} ${lab.sim.live}`;
   if (now - seenTime < 90 || seenAt === key()) return;
   seenTime = now;
-  let seen = await lab.inspect(camera.picked);
-  if (!seen && !playing) {
-    // The engine reports an agent on its next step: take one, even if paused.
-    if (await lab.tick(1)) showProgress();
-    seen = await lab.inspect(camera.picked);
-  }
-  if (!seen || session.lab !== lab) return; // the challenge may have changed while the GPU answered
+  const seen = await lab.inspect(camera.picked);
+  if (session.lab !== lab) return; // the challenge may have changed while the GPU answered
   brainView.update(seen);
   seenAt = key();
 }
@@ -209,12 +207,13 @@ function showProgress() {
     ? t('statusLive', { g: count(generation), now: metricText(history.at(-1).metric), metric: pick(env.metric.label), first: metricText(history[0].metric) })
     : t(loaded ? 'statusLoaded' : 'statusStart');
   $('chart').setAttribute('aria-label', `${t('chart')}. ${$('status').textContent}`);
-  $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation || loaded ? 'mindBest' : 'mindFirst');
+  $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation ? 'mindBest' : loaded ? 'mindLoaded' : 'mindFirst');
   const ready = generation > 0 || !!loaded;
   for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || (testing && id !== 'test');
   $('test').setAttribute('aria-disabled', testing); // not `disabled`, which would lose the keyboard focus
   $('test').textContent = t(testing ? 'testing' : 'test');
-  $('exam-note').textContent = !ready ? t('trainFirst') : scores && scores.generation !== generation ? t('examOld', { g: count(scores.generation) }) : t('examNote');
+  const old = scores && scores.version !== versionOf(session);
+  $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t('examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
   if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
   showChart();
 }
@@ -231,12 +230,12 @@ function showAll() {
     else build(environments.find((e) => e.id === id));
   });
   choice($('speed'), Object.keys(RATES).map((id) => ({ value: id, label: t(id) })), speed, setSpeed);
-  $('blurb').textContent = `${t('intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
+  $('blurb').textContent = `${t(session.loaded ? 'introLoaded' : 'intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
   $('mind-note').textContent = t('mindNote');
   $('file-message').textContent = '';
   if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
   stage.controls();
-  showExperiment(session, (options) => build(env, { ...options, rewards: lab.rewards }));
+  showExperiment(session, (options) => build(env, { ...options, rewards: lab.rewards }), showProgress);
   showResult($('result'), env, session.scores);
   showProgress();
 }
@@ -279,9 +278,10 @@ async function test() {
   try {
     await betweenFrames(async () => {
       const tested = sessions.get(env.id); // by now it may be a new one
-      const brain = await champion(tested);
       const { lab } = tested;
-      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), generation: lab.generation };
+      const about = { generation: lab.generation, version: versionOf(tested) }; // the rewards may move meanwhile
+      const brain = await champion(tested);
+      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), ...about };
     });
   } finally {
     testing = false;
@@ -419,6 +419,7 @@ async function start() {
   device = await adapter?.requestDevice().catch(() => null);
   if (!device) return showProblem('noGpu');
   device.lost.then(() => showProblem('lost'));
+  device.onuncapturederror = ({ error }) => failed(error); // running out of memory, for one, does not throw
 
   stage = new Stage({ current: () => session, onPick: () => showProgress(), onPause: () => setPlaying(!playing) });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });

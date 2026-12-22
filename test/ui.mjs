@@ -143,7 +143,10 @@ async function challenge(env) {
   await click('#test');
   await until(`document.querySelector('.verdict')`);
   console.log(`     ${await text('.verdict')}`);
-  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: learns, and the exam says so`);
+  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: beats chance`);
+  // Among thousands of random creatures there are already good ones, so there the exam may say that evolving added little.
+  const said = await text('.verdict');
+  check(/ha aprendido/.test(said) || (env === 'creatures' && /primera generación ya sacaba/.test(said)), `${env}: the exam tells learning from choosing`);
   await sleep(2500);
   await shot(`ui-${env}`);
 
@@ -194,7 +197,7 @@ async function challenge(env) {
   check((await text('#file-message')).startsWith('Ese archivo no'), `${env}: broken file refused`);
   await click('#test');
   await until(`document.querySelector('.verdict')`);
-  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
+  check(/supera al azar/.test(await text('.verdict')) && !/ha aprendido/.test(await text('.verdict')), `${env}: the loaded brain still beats chance, and nobody says it learned here`);
   check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
   await click('#restart');
   check(/Se quitará el cerebro/.test(dialogs.pop()), `${env}: starting over asks before removing the loaded brain`);
@@ -245,6 +248,26 @@ async function page() {
     await sleep(60);
   }
   check(!errors.length, 'switching while it runs draws the right brain');
+
+  // An exam belongs to the rewards it was made with.
+  await choose('lander');
+  await click('#play');
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  check((await text('#exam-note')).startsWith('La mejor IA'), 'a fresh result is shown as current');
+  await js(`(() => { const s = document.querySelector('#rewards input[name=landed]'); s.value = 0; s.dispatchEvent(new Event('input')); })()`);
+  check((await text('#exam-note')).startsWith('Has cambiado los premios'), 'changing a reward marks the result as old');
+
+  // Looking at another agent while paused moves nothing.
+  const bar = () => js(`document.querySelector('#progress i, #progress *').style.width`);
+  const at = await bar();
+  await js(`document.querySelector('#view').focus()`);
+  for (let k = 0; k < 5; k++) {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await sleep(200);
+  }
+  check(/nº/.test(await text('#mind-title')) && (await bar()) === at, 'looking at others while paused moves nothing');
+  await click('#play');
 
   // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
   await click('#challenges [data-value=drone]');
@@ -313,6 +336,11 @@ async function page() {
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...a) { return (window.device = await request.apply(this, a)); };` });
   await open();
+  await js('void device.createBuffer({ size: 4, usage: 0 })'); // fails without throwing, like running out of memory
+  await until(`!document.querySelector('#problem').hidden`, 5);
+  check(errors.length > 0, `an error of the graphics card is not kept quiet: ${await text('#problem-title')}`);
+  errors.length = 0;
+  await open();
   await js('device.destroy()');
   await until(`!document.querySelector('#problem').hidden`, 5);
   check(true, await text('#problem-title'));
@@ -323,7 +351,9 @@ async function page() {
   await until(`!document.querySelector('#problem').hidden`, 10);
   check(errors.length === 1 && errors.pop().includes('refused'), await text('#problem-title'));
 
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'gpu', { value: undefined })` });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
+    for (const name of Object.getOwnPropertyNames(window)) if (name.startsWith('GPU')) delete window[name];` }); // such a browser does not have the constants either
   await send('Page.navigate', { url });
   await until(`!document.querySelector('#problem').hidden`);
   await shot('ui-no-webgpu');

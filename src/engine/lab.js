@@ -1,5 +1,5 @@
 // The laboratory: evolves a population, picks a champion and tests it fairly.
-import { Sim } from './sim.js';
+import { PHASE, Sim } from './sim.js';
 import { sensorLayout } from './codegen.js';
 import { forward, toJSON, weightCount } from './net.js';
 import { fitness, nextParents, rank } from './select.js';
@@ -14,9 +14,10 @@ export const DEFAULTS = {
   parents: 0.1,
 };
 
-// Seeds for tests are kept apart from the ones used while training and choosing.
+// Different seeds for choosing and for the exam. PHASE also keeps every single start apart.
 const PICK_SEED = 0x70000000;
 const EVAL_SEED = 0x60000000;
+const FINALISTS = 16;
 
 export class Lab {
   /**
@@ -66,8 +67,8 @@ export class Lab {
     this.generation = 0;
     this.history = [];
     this.top = null;
+    this.founders = null;
     this.sim.reset({ seed: this.options.seed });
-    this.probedAt = this.sim.step;
   }
 
   /** Progress of the current generation, 0 to 1. */
@@ -106,10 +107,10 @@ export class Lab {
     // Elites sit untouched in the first slots, best first.
     this.top = Math.max(1, Math.round(sim.n * o.elite));
     this.generation++;
+    if (this.generation === 1) this.founders = this.#best(); // not evolved yet: what choosing alone can get
     // Everybody starts afresh: a brain must not inherit the luck of whoever had its slot.
     // The world stays, with its food and whatever the user has painted.
     sim.reset({ seed: o.seed + this.generation, keepWorld: true });
-    this.probedAt = sim.step;
     this.closing = 0;
     return entry;
   }
@@ -125,28 +126,37 @@ export class Lab {
     return (this.tester ??= Sim.create(this.device, this.env, this.options));
   }
 
-  async #trial(weights, seed, mask = 0) {
+  async #trial(weights, phase, seed, mask = 0) {
     const sim = await this.#testSim();
     sim.setWeights(weights);
     sim.mask = mask;
-    sim.reset({ seed, vary: true });
+    sim.reset({ seed, phase });
     sim.run(this.env.episode);
     return sim.readTotals();
   }
 
-  /**
-   * The best brain found so far. One good score can be luck, or come from living
-   * off the others, so each finalist plays again in a new world full of its own copies.
-   */
-  async champion(finalists = 16) {
+  /** The brains that did best in the last generation, one after another. */
+  async #best() {
+    return new Float32Array(await this.sim.read(this.sim.weights, 0, Math.min(FINALISTS, this.top) * this.sim.W * 4));
+  }
+
+  /** The best brain found so far. */
+  champion() {
     if (!this.top) throw new Error('Finish at least one generation first');
+    return this.#choose(this.#best(), { ...this.rewards });
+  }
+
+  /**
+   * The best of a few finalists. One good score can be luck, or come from living
+   * off the others, so each one plays again in a new world full of its own copies.
+   */
+  async #choose(finalists, rewards) {
     const { W, n } = this.sim;
-    const k = Math.min(finalists, this.top);
-    const rewards = { ...this.rewards }; // they may change while the finalists play
-    const brains = new Float32Array(await this.sim.read(this.sim.weights, 0, k * W * 4));
+    const brains = await finalists;
+    const k = brains.length / W;
     const score = new Float32Array(k);
     for (let i = 0; i < k; i++) {
-      const totals = await this.#trial(brains.subarray(i * W, (i + 1) * W), PICK_SEED);
+      const totals = await this.#trial(brains.subarray(i * W, (i + 1) * W), PHASE.choose, PICK_SEED);
       score[i] = fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / n;
     }
     const best = rank(score)[0];
@@ -154,39 +164,36 @@ export class Lab {
   }
 
   /**
-   * Scores a brain against random ones in worlds never used for training.
+   * Scores a brain in worlds never used for training, against random ones and against the best of the
+   * first generation, chosen like the champion: beating chance may take no learning, only thousands to choose from.
    * `without` lists sensors to switch off, to see how much the brain relies on them.
-   * @returns {{champion:number, random:number, without:Object<string,number>}} in the environment's metric
+   * @returns {{champion:number, random:number, first:number|null, without:Object<string,number>}} in the
+   *   environment's metric. `first` is null before the first generation ends.
    */
   async evaluate(brain, { worlds = 3, without = [] } = {}) {
+    const { founders } = this;
+    const rewards = { ...this.rewards };
     const run = async (weights, mask) => {
       let total = 0;
       for (let w = 0; w < worlds; w++)
-        total += this.env.metric.of(this.#sum(await this.#trial(weights, EVAL_SEED + w, mask)), this.sim.n);
+        total += this.env.metric.of(this.#sum(await this.#trial(weights, PHASE.exam, EVAL_SEED + w, mask)), this.sim.n);
       return total / worlds;
     };
     const out = {
       champion: await run(brain),
       random: await run(this.randomBrains(this.sim.n, EVAL_SEED)),
+      first: founders && (await run(await this.#choose(founders, rewards))),
       without: {},
     };
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));
     return out;
   }
 
-  /** What agent `i` is sensing, thinking and doing right now, or null until it takes a step. */
+  /** What agent `i` is sensing, thinking and doing right now. */
   async inspect(i) {
     const { sim, env } = this;
-    if (sim.probe !== i) {
-      sim.probe = i;
-      this.probedAt = sim.step;
-    }
-    if (sim.step === this.probedAt) return null; // the numbers arrive with the next step
     const { at, size } = sensorLayout(env);
-    const live = sim.live;
-    const [raw, weights] = await Promise.all([sim.read(sim.buffers.info, sim.n * 4), sim.readBrain(i)]);
-    if (live !== sim.live) return null;
-    const data = new Float32Array(raw);
+    const [data, weights] = await Promise.all([sim.look(i), sim.readBrain(i)]);
     const input = Float32Array.from(
       env.sensors.filter((s) => this.options.sensors.includes(s.id)).flatMap((s) => [...data.slice(at[s.id], at[s.id] + s.size)]),
     );
