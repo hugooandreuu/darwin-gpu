@@ -32,6 +32,7 @@ export default {
   metric: {
     of: (sum) => sum.landed / Math.max(1, sum.landed + sum.failed),
     format: (v) => `${(v * 100).toFixed(0)}%`,
+    margin: 0.1, // advantage over random brains that counts as having learned
     label: { en: 'good landings', es: 'aterrizajes buenos' },
   },
 

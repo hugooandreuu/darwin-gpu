@@ -1,0 +1,161 @@
+// Interface texts. Environments bring their own, already in both languages.
+const texts = {
+  challenge: { es: 'Elige un reto', en: 'Pick a challenge' },
+  switchLanguage: { es: 'English', en: 'Español' },
+  world: { es: 'El mundo', en: 'The world' },
+  canvas: {
+    es: 'Mundo en directo. Con el teclado: Intro elige o pinta en el centro, espacio pausa, flechas y + − mueven la vista.',
+    en: 'Live world. Keyboard: Enter picks or paints at the centre, space pauses, arrows and + − move the view.',
+  },
+  canvasFit: {
+    es: 'Mundo en directo. Con el teclado: las flechas cambian de IA, espacio pausa.',
+    en: 'Live world. Keyboard: arrows change to another AI, space pauses.',
+  },
+  intro: {
+    es: '{n} cerebros empiezan sin saber nada. Los mejores tienen crías casi iguales a ellos, y así generación tras generación.',
+    en: '{n} brains start out knowing nothing. The best ones have offspring almost like them, generation after generation.',
+  },
+  tools: { es: 'Qué hace el puntero', en: 'What the pointer does' },
+  look: { es: 'Mirar', en: 'Look' },
+  zoom: { es: 'Zoom', en: 'Zoom' },
+  zoomIn: { es: 'Acercar', en: 'Zoom in' },
+  zoomOut: { es: 'Alejar', en: 'Zoom out' },
+  progress: { es: 'Avance de la generación', en: 'Generation progress' },
+
+  train: { es: 'Entrenar {n} generaciones', en: 'Train {n} generations' },
+  stop: { es: 'Parar en la {n}', en: 'Stop at {n}' },
+  play: { es: 'Seguir', en: 'Resume' },
+  pause: { es: 'Pausar', en: 'Pause' },
+  step: { es: 'Un paso', en: 'One step' },
+  restart: { es: 'Empezar de cero', en: 'Start over' },
+  speed: { es: 'Velocidad', en: 'Speed' },
+  slow: { es: 'Lento', en: 'Slow' },
+  normal: { es: 'Normal', en: 'Normal' },
+  fast: { es: 'Rápido', en: 'Fast' },
+  max: { es: 'A tope', en: 'Flat out' },
+  record: { es: 'Grabar vídeo', en: 'Record video' },
+  recording: { es: 'Parar y descargar ({s} s)', en: 'Stop and download ({s} s)' },
+  noVideo: { es: 'Este navegador no puede grabar vídeo.', en: 'This browser cannot record video.' },
+
+  statusStart: {
+    es: 'Generación 0: actúan al azar. Pulsa «Entrenar» y mira la curva.',
+    en: 'Generation 0: they act at random. Press “Train” and watch the curve.',
+  },
+  statusLoaded: {
+    es: 'Generación 0: todos descienden del cerebro que has cargado.',
+    en: 'Generation 0: everybody descends from the brain you loaded.',
+  },
+  statusLive: {
+    es: 'Generación {g}: {now} {metric}. En la primera, {first}.',
+    en: 'Generation {g}: {now} {metric}. In the first one, {first}.',
+  },
+  chart: { es: 'Curva de aprendizaje', en: 'Learning curve' },
+  chartEmpty: { es: 'La curva empieza al acabar la primera generación', en: 'The curve starts when the first generation ends' },
+  generation: { es: 'Generación {g}', en: 'Generation {g}' },
+  first: { es: 'al empezar', en: 'at the start' },
+
+  experiment: { es: 'El experimento', en: 'The experiment' },
+  senses: { es: 'Qué percibe', en: 'What it senses' },
+  actions: { es: 'Qué puede hacer', en: 'What it can do' },
+  size: { es: 'Tamaño del cerebro', en: 'Brain size' },
+  neurons: { es: '{n} neuronas', en: '{n} neurons' },
+  rewards: { es: 'Qué se premia', en: 'What gets rewarded' },
+  rewardsNote: { es: 'Muévelo cuando quieras: cuenta desde esta generación.', en: 'Move these any time: they count from this generation on.' },
+  prize: { es: 'premio', en: 'prize' },
+  penalty: { es: 'castigo', en: 'penalty' },
+  ignored: { es: 'da igual', en: 'ignored' },
+  pending: {
+    es: 'Ese cambio necesita cerebros nuevos: se pierden las {n} generaciones entrenadas.',
+    en: 'That change needs new brains: the {n} trained generations will be lost.',
+  },
+  pendingLoaded: {
+    es: 'Ese cambio necesita cerebros nuevos: se pierde el que has cargado.',
+    en: 'That change needs new brains: the one you loaded will be lost.',
+  },
+  apply: { es: 'Empezar de cero con el cambio', en: 'Start over with the change' },
+  undo: { es: 'Dejarlo como estaba', en: 'Leave it as it was' },
+  needOne: { es: 'Necesita al menos un sentido y una acción.', en: 'It needs at least one sense and one action.' },
+
+  mindBest: { es: 'El cerebro de la mejor IA', en: 'The best AI’s brain' },
+  mindFirst: { es: 'Un cerebro al azar', en: 'A random brain' },
+  mindOther: { es: 'El cerebro de la IA nº {i}', en: 'The brain of AI no. {i}' },
+  mindNote: { es: 'Lo que nota, piensa y hace ahora mismo. Toca otra en el mundo para ver la suya.', en: 'What it notices, thinks and does right now. Tap another one in the world to see theirs.' },
+  brain: { es: 'Red neuronal en directo: sentidos, neuronas y acciones', en: 'Live neural network: senses, neurons and actions' },
+  plus: { es: 'valor positivo', en: 'positive value' },
+  minus: { es: 'valor negativo', en: 'negative value' },
+
+  exam: { es: 'El examen', en: 'The exam' },
+  examNote: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains. Then each sense is blocked in turn.' },
+  test: { es: 'Probar mi IA', en: 'Test my AI' },
+  testing: { es: 'Probando…', en: 'Testing…' },
+  trainFirst: { es: 'Entrena una generación y podrás examinar a la mejor IA.', en: 'Train one generation and you can test the best AI.' },
+  examOld: { es: 'Este resultado es de la generación {g}. Vuelve a probarla para ver cómo va ahora.', en: 'This result is from generation {g}. Test it again to see how it does now.' },
+  yours: { es: 'Tu IA', en: 'Your AI' },
+  random: { es: 'Al azar', en: 'Random' },
+  without: { es: 'Sin «{s}»', en: 'Without “{s}”' },
+  measured: { es: 'Se mide en {metric}, premies lo que premies.', en: 'Measured in {metric}, whatever you reward.' },
+  verdictWorse: {
+    es: 'Tu IA lo hace peor que el azar: {a} {metric} frente a {b}. Mira qué estás premiando.',
+    en: 'Your AI does worse than chance: {a} {metric} against {b}. Check what you are rewarding.',
+  },
+  verdictSame: {
+    es: 'Tu IA todavía no supera al azar: {a} {metric} frente a {b}. Entrena más o cambia qué se premia.',
+    en: 'Your AI does not beat chance yet: {a} {metric} against {b}. Train more or change what gets rewarded.',
+  },
+  verdictSlight: {
+    es: 'Tu IA supera al azar, pero por poco: {a} {metric} frente a {b}. Entrena más.',
+    en: 'Your AI beats chance, but only just: {a} {metric} against {b}. Train more.',
+  },
+  verdictTimes: {
+    es: 'Tu IA ha aprendido: {a} {metric}, {x} veces más que al azar ({b}).',
+    en: 'Your AI has learned: {a} {metric}, {x} times as many as chance ({b}).',
+  },
+  verdictBetter: {
+    es: 'Tu IA ha aprendido: {a} {metric} frente a {b} al azar.',
+    en: 'Your AI has learned: {a} {metric} against {b} by chance.',
+  },
+  needs: { es: 'Lo que más usa es «{s}»: sin eso baja a {v}.', en: 'It relies most on “{s}”: without it, it drops to {v}.' },
+  needsNone: { es: 'Ningún sentido le resulta imprescindible: quitarle uno apenas cambia nada.', en: 'No single sense is essential: blocking one barely changes anything.' },
+  hinders: { es: '«{s}» le estorba: sin eso sube a {v}.', en: '“{s}” gets in its way: without it, it rises to {v}.' },
+
+  keep: { es: 'Llévatela', en: 'Take it with you' },
+  keepNote: { es: 'JSON para volver a cargarla aquí; ONNX para usarla en tus programas.', en: 'JSON to load it back here; ONNX to use it in your own programs.' },
+  erase: { es: 'Se borrarán las {n} generaciones entrenadas de «{env}». ¿Seguir?', en: 'The {n} generations trained in “{env}” will be erased. Go on?' },
+  load: { es: 'Cargar un JSON', en: 'Load a JSON' },
+  saved: { es: 'Descargado: {f}', en: 'Downloaded: {f}' },
+  loaded: { es: 'Cargado. Todos parten de ese cerebro: pruébalo o sigue entrenando.', en: 'Loaded. Everybody starts from that brain: test it or keep training.' },
+  fileBroken: { es: 'Ese archivo no es un cerebro de Darwin GPU, o está dañado.', en: 'That file is not a Darwin GPU brain, or it is damaged.' },
+  fileOther: { es: 'Ese cerebro es de un reto que aquí no existe.', en: 'That brain belongs to a challenge that does not exist here.' },
+  fileMismatch: { es: 'Ese cerebro no encaja con el reto «{env}»: sus sentidos, acciones o tamaño no coinciden.', en: 'That brain does not fit “{env}”: its senses, actions or size do not match.' },
+
+  noGpuTitle: { es: 'Tu navegador no puede usar la gráfica', en: 'Your browser cannot use the graphics card' },
+  noGpu: {
+    es: 'Darwin GPU entrena dentro de tu gráfica con WebGPU. Ábrelo en Chrome o Edge al día, en Safari 26 o en un ordenador. Si ya usas uno de ellos, activa la aceleración por hardware en los ajustes y reinicia el navegador.',
+    en: 'Darwin GPU trains inside your graphics card using WebGPU. Open it in an up-to-date Chrome or Edge, in Safari 26, or on a computer. If you already use one of them, turn on hardware acceleration in its settings and restart it.',
+  },
+  lostTitle: { es: 'Se ha perdido la conexión con la gráfica', en: 'The connection to the graphics card was lost' },
+  lost: {
+    es: 'Pasa si el ordenador se suspende, se actualiza el controlador o falta memoria. Lo entrenado en esta página no se puede recuperar; al recargar empiezas otra vez.',
+    en: 'It happens when the computer sleeps, the driver updates or memory runs out. What you trained on this page cannot be recovered; reloading starts again.',
+  },
+  reload: { es: 'Recargar la página', en: 'Reload the page' },
+};
+
+export let language = navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
+export const setLanguage = (l) => (language = l);
+
+/** Text for `key`, with {placeholders} filled in. */
+export const t = (key, values = {}) => texts[key][language].replace(/\{(\w+)\}/g, (_, name) => values[name]);
+
+/** Picks the current language of an environment's {en, es} text. */
+export const pick = (both) => both[language];
+
+/** Numbers and metrics with the decimal mark of the language. */
+export const local = (text) => (language === 'es' ? String(text).replace('.', ',') : String(text));
+export const count = (n) => n.toLocaleString(language, { useGrouping: 'always' });
+
+export function translatePage() {
+  document.documentElement.lang = language;
+  for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
+  for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', t(e.dataset.label));
+}

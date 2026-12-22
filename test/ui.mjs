@@ -1,0 +1,264 @@
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs
+// Leaves screenshots and downloads in test/gpu/out. CHROME=/path/to/chrome to choose the browser.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { serve } from '../scripts/serve.mjs';
+
+const OUT = fileURLToPath(new URL('./gpu/out/', import.meta.url));
+fs.mkdirSync(OUT, { recursive: true });
+const chrome = [
+  process.env.CHROME,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+].find((c) => c && fs.existsSync(c));
+if (!chrome) throw new Error('Chrome not found: set CHROME to its path');
+
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+const server = await serve(0);
+const url = `http://127.0.0.1:${server.address().port}/`;
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'darwin-ui-'));
+const child = spawn(chrome, ['--headless=new', '--no-first-run', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--enable-unsafe-webgpu', '--force_high_performance_gpu', '--lang=es', 'about:blank'], { stdio: 'ignore' });
+
+const portFile = path.join(profile, 'DevToolsActivePort');
+while (!fs.existsSync(portFile)) await sleep(100);
+await sleep(200);
+const port = fs.readFileSync(portFile, 'utf8').split('\n')[0];
+const [target] = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).filter((x) => x.type === 'page');
+const socket = new WebSocket(target.webSocketDebuggerUrl);
+await new Promise((ok) => (socket.onopen = ok));
+
+let id = 0;
+const waiting = new Map();
+const errors = [];
+const dialogs = [];
+socket.onmessage = ({ data }) => {
+  const m = JSON.parse(data);
+  if (m.id) return waiting.get(m.id)(m);
+  if (m.method === 'Page.javascriptDialogOpening') {
+    dialogs.push(m.params.message);
+    return send('Page.handleJavaScriptDialog', { accept: true });
+  }
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(m.params.type)) errors.push(m.params.args.map((a) => a.value ?? a.description).join(' '));
+  if (m.method === 'Log.entryAdded' && ['error', 'warning'].includes(m.params.entry.level)) errors.push(m.params.entry.text);
+};
+const send = (method, params = {}) =>
+  new Promise((ok, fail) => {
+    waiting.set(++id, (m) => (m.error ? fail(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+const js = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
+  return r.result.value;
+};
+const until = async (expression, seconds = 60) => {
+  for (const end = Date.now() + seconds * 1000; Date.now() < end; await sleep(100)) if (await js(expression)) return;
+  throw new Error(`Never happened: ${expression}\n${errors.join('\n')}`);
+};
+const text = (s) => js(`document.querySelector(${JSON.stringify(s)}).textContent.trim()`);
+const click = (s) => js(`document.querySelector(${JSON.stringify(s)}).click()`);
+const shot = async (name) => {
+  await js('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))');
+  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full') });
+  fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
+};
+const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
+const open = async () => {
+  await send('Page.navigate', { url });
+  await until(`document.querySelectorAll('#sensors input').length > 0`);
+};
+const check = (ok, name) => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}`);
+  if (!ok) process.exitCode = 1;
+};
+const downloaded = async (ending) => {
+  for (let k = 0; k < 100; k++, await sleep(100)) {
+    const f = fs.readdirSync(OUT).find((x) => x.endsWith(ending) && x.startsWith('darwin-'));
+    if (f) return path.join(OUT, f);
+  }
+  throw new Error(`No download ending in ${ending}`);
+};
+const clearDownloads = () => fs.readdirSync(OUT).filter((f) => f.startsWith('darwin-')).forEach((f) => fs.rmSync(path.join(OUT, f)));
+const loadFile = async (file) => {
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+  await js(`document.querySelector('#file-message').textContent = ''`);
+  await send('DOM.setFileInputFiles', { nodeId, files: [file] });
+  await until(`document.querySelector('#file-message').textContent`);
+};
+const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
+
+try {
+  for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(`${domain}.enable`);
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: OUT });
+  clearDownloads();
+  await size(1440, 900);
+  await open();
+  await sleep(1500);
+  await shot('ui-start');
+
+  for (const env of ['creatures', 'lander']) {
+    await click(`#challenges [data-value=${env}]`);
+    await until(`document.querySelector('#challenges [data-value=${env}]').getAttribute('aria-pressed') === 'true'`);
+    const t0 = Date.now();
+    await click('#train');
+    await until(`document.querySelector('#train').textContent.startsWith('Entrenar')`);
+    console.log(`     ${env}: ${((Date.now() - t0) / 1000).toFixed(1)} s. ${await text('#status')}`);
+    if (env === 'lander') {
+      await click('#train');
+      await until(`document.querySelector('#train').textContent.startsWith('Entrenar')`);
+      console.log(`     ${await text('#status')}`);
+    }
+
+    await click('#test');
+    await until(`document.querySelector('.verdict')`);
+    console.log(`     ${await text('.verdict')}`);
+    check(await js(`!!document.querySelector('.verdict.better')`), `${env}: learns, and the exam says so`);
+    await sleep(2500);
+    await shot(`ui-${env}`);
+
+    for (const kind of ['json', 'onnx']) {
+      await click(`#save-${kind}`);
+      check(fs.statSync(await downloaded(`.${kind}`)).size > 500, `${env}: ${kind} downloaded`);
+    }
+
+    // Tap the world, off centre.
+    const box = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.55, b.top + b.height * 0.5] })()`);
+    await mouse('mousePressed', ...box);
+    await mouse('mouseReleased', ...box);
+    await until(`/nº/.test(document.querySelector('#mind-title').textContent)`, 5);
+    const before = await js(`document.querySelector('#brain').innerHTML`);
+    await sleep(600);
+    check(before !== (await js(`document.querySelector('#brain').innerHTML`)), `${env}: ${await text('#mind-title')}, live`);
+    await shot(`ui-${env}-picked`);
+
+    await click('#record');
+    await sleep(4000);
+    await click('#record');
+    const video = await downloaded(env === 'lander' ? 'lander.mp4' : 'creatures.mp4').catch(() => downloaded('.webm'));
+    await sleep(500);
+    const info = await js(`(async () => {
+      const v = document.createElement('video');
+      v.muted = true;
+      v.src = 'test/gpu/out/${path.basename(video)}';
+      await v.play();
+      await new Promise((ok) => setTimeout(ok, 1500));
+      v.style = 'position: fixed; inset: 0; height: 100vh; z-index: 9';
+      document.body.append(v);
+      return { width: v.videoWidth, height: v.videoHeight, played: v.currentTime };
+    })()`);
+    check(info.width === 1080 && info.height === 1920 && info.played > 0.5, `${env}: ${path.basename(video)} plays (${JSON.stringify(info)})`);
+
+    await shot(`ui-video-${env}`);
+    await js(`document.querySelector('video').remove()`);
+
+    await loadFile(await downloaded('.json'));
+    check((await text('#file-message')).startsWith('Cargado'), `${env}: ${await text('#file-message')}`);
+    fs.writeFileSync(path.join(OUT, 'broken.json'), '{"format":"<img src=x onerror=alert(1)>"}');
+    await loadFile(path.join(OUT, 'broken.json'));
+    check((await text('#file-message')).startsWith('Ese archivo no'), `${env}: broken file refused`);
+    await click('#test');
+    await until(`document.querySelector('.verdict')`);
+    check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
+    check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
+    fs.rmSync(await downloaded('.json'));
+    fs.rmSync(await downloaded('.onnx'));
+  }
+
+  // Changing challenge in the middle of an export must not mix their brains.
+  for (const env of ['creatures', 'lander']) {
+    const other = env === 'lander' ? 'creatures' : 'lander';
+    await click(`#challenges [data-value=${env}]`);
+    await js(`document.querySelector('#save-json').click(); document.querySelector('#challenges [data-value=${other}]').click()`);
+    const file = await downloaded('.json');
+    await sleep(200);
+    const brain = JSON.parse(fs.readFileSync(file, 'utf8'));
+    check(brain.env === env && brain.weights.length === (brain.shape.inputs + 1) * brain.shape.hidden + (brain.shape.hidden + 1) * brain.shape.outputs, `${env}: exported whole while switching`);
+    fs.rmSync(file);
+  }
+  await click('#challenges [data-value=lander]');
+
+  // Changing the brain asks first once there is something to lose.
+  await click('#size [data-value="24"]');
+  await click('#sensors input[name=spin]');
+  check(await js(`!document.querySelector('#pending').hidden`), 'changing a sense warns before starting over');
+  await click('#apply');
+  await until(`document.querySelector('#status').textContent.startsWith('Generación 0: act')`);
+  check(await js(`document.querySelectorAll('#brain circle').length === 5 + 24 + 2`), 'the new brain has one input less and 24 neurons');
+  await js(`(() => { const s = (n) => document.querySelector(\`#size [data-value="\${n}"]\`); s(8).focus(); s(8).click(); s(24).click(); s(8).click(); })()`);
+  await until(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`, 5);
+  await sleep(500);
+  check(await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2 && document.activeElement.dataset.value === '8'`), 'the last choice wins and keeps the focus');
+  await shot('ui-lander-new');
+
+  await click('#challenges [data-value=creatures]');
+  await click('#tools [data-value=wall]');
+  await click('#play');
+  const [x, y] = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.3, b.top + b.height * 0.4] })()`);
+  await mouse('mousePressed', x, y);
+  for (let k = 1; k <= 10; k++) await mouse('mouseMoved', x + k * 25, y + k * 8);
+  await mouse('mouseReleased', x + 250, y + 80);
+  await shot('ui-paint');
+
+  await js(`document.querySelector('#view').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: ' ', code: 'Space', text: type === 'keyDown' ? ' ' : undefined, windowsVirtualKeyCode: 32 });
+  check((await text('#play')) === 'Pausar', 'the space bar resumes');
+  await click('#play');
+
+  await click('#language');
+  check((await text('#play')) === 'Resume' && (await js('document.documentElement.lang')) === 'en', 'English');
+  await shot('ui-english');
+
+  await size(390, 844, true);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await open();
+  for (const env of ['creatures', 'lander']) {
+    await click(`#challenges [data-value=${env}]`);
+    await until(`document.querySelector('#challenges [data-value=${env}]').getAttribute('aria-pressed') === 'true'`);
+    for (let k = 0; k < (env === 'lander' ? 2 : 1); k++) {
+      await click('#train');
+      await until(`/^(Entrenar|Train)/.test(document.querySelector('#train').textContent)`);
+    }
+    await click('#test');
+    await until(`document.querySelector('.verdict')`);
+    await sleep(2000);
+    await shot(`ui-mobile-${env}`);
+    await shot(`ui-mobile-${env}-full`);
+  }
+  check(await js('document.documentElement.scrollWidth <= innerWidth'), 'nothing overflows on a phone');
+
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open();
+  check(/^(Seguir|Resume)$/.test(await text('#play')), 'reduced motion starts paused');
+
+  // Lose the graphics card, and then never have one.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = async function (...a) { return (window.device = await request.apply(this, a)); };` });
+  await open();
+  await js('device.destroy()');
+  await until(`!document.querySelector('#problem').hidden`, 5);
+  check(true, await text('#problem-title'));
+
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'gpu', { value: undefined })` });
+  await send('Page.navigate', { url });
+  await until(`!document.querySelector('#problem').hidden`);
+  await shot('ui-no-webgpu');
+  check(true, await text('#problem-title'));
+  check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
+} catch (error) {
+  console.log(error.stack, errors.join('\n'));
+  process.exitCode = 1;
+  await shot('ui-failure').catch(() => {});
+}
+child.kill();
+server.close();
+await sleep(1000);
+try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
+process.exit();

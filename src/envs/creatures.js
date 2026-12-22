@@ -35,6 +35,7 @@ export default {
   metric: {
     of: (sum, n) => sum.food / n,
     format: (v) => v.toFixed(1),
+    margin: 5, // advantage over random brains that counts as having learned
     label: { en: 'meals per creature', es: 'comidas por criatura' },
   },
   paint: {

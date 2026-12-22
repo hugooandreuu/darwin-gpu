@@ -1,0 +1,402 @@
+// Wires everything together and runs the main loop.
+import { Lab } from '../engine/lab.js';
+import { toONNX } from '../engine/onnx.js';
+import { environments } from '../envs/index.js';
+import { Renderer } from '../render/renderer.js';
+import { BrainView } from './brain.js';
+import { drawChart } from './chart.js';
+import { $, choice, press } from './dom.js';
+import { showExperiment } from './experiment.js';
+import { FileError, download, readBrain } from './files.js';
+import { count, language, local, pick, setLanguage, t, translatePage } from './i18n.js';
+import { showResult } from './result.js';
+import { Stage } from './stage.js';
+import { Video } from './video.js';
+
+const LESSON = 30; // generations trained by the main button
+const LESSON_PACE = 300; // ms per generation, at least: slow enough to watch the curve grow
+const RATES = { slow: 12, normal: 60, fast: 480, max: Infinity }; // steps per second
+const GPU_BUDGET = 12; // ms of simulation per frame
+const VIDEO_LIMIT = 60; // seconds
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const phone = matchMedia('(pointer: coarse)').matches;
+
+let device, stage, video;
+let session; // the challenge on screen
+const sessions = new Map(); // one per challenge, so changing between them loses nothing
+let speed = 'normal';
+let playing = !calm.matches;
+let testing = false;
+const brainView = new BrainView($('brain'));
+
+// ── Sessions ────────────────────────────────────────────────────────────────
+
+let asked = 0; // the last laboratory asked for; older requests are dropped
+
+/** Creates the laboratory of a challenge, replacing the one it had. False if something newer was asked meanwhile. */
+async function build(env, options = {}, weights = null) {
+  const mine = ++asked;
+  return betweenFrames(async () => {
+    if (mine !== asked) return false;
+    const lab = await Lab.create(device, env, { population: phone ? 4096 : 8192, ...options });
+    if (mine !== asked) {
+      lab.destroy();
+      return false;
+    }
+    replace(env, lab, weights);
+    return true;
+  });
+}
+
+function replace(env, lab, weights) {
+  const old = sessions.get(env.id);
+  if (weights) lab.startFrom(weights);
+  const next = { env, lab, renderer: new Renderer(device, lab.sim), camera: Stage.camera(env), loaded: weights, goal: null, scores: null, champion: null };
+  sessions.set(env.id, next);
+  old?.renderer.destroy();
+  old?.lab.destroy();
+  open(next);
+}
+
+function open(next) {
+  session = next;
+  brainView.build(session.lab);
+  seenAt = null;
+  showAll();
+}
+
+/** The best brain of a session so far. The loaded one counts until a generation has been trained. */
+async function champion(of) {
+  const { lab, loaded } = of;
+  if (!lab.generation) return loaded;
+  const key = `${lab.generation} ${JSON.stringify(lab.rewards)}`;
+  if (of.champion?.key !== key) of.champion = { key, brain: await lab.champion() };
+  return of.champion.brain;
+}
+
+/** True if there is nothing to lose in a challenge, or the person agrees to lose it. */
+function mayErase(env) {
+  const n = sessions.get(env.id)?.lab.generation;
+  return !n || confirm(t('erase', { n: count(n), env: pick(env.title) }));
+}
+
+// Anything that replaces or tests a laboratory runs between two frames, never during a step.
+const jobs = [];
+const betweenFrames = (work) => new Promise((done, fail) => jobs.push(() => work().then(done, fail)));
+
+// ── Main loop ───────────────────────────────────────────────────────────────
+
+let pace = 16; // steps that fit in GPU_BUDGET on this GPU, learned on the way
+let owed = 0; // fraction of a step still to run, at slow speeds
+let drawnAt = 0;
+let seenAt = null; // "agent step" of the brain on screen
+let seenTime = 0;
+
+async function advance(elapsed) {
+  const { lab, env, goal } = session;
+  stage.hurry = goal !== null || speed === 'max';
+  if (!stage.hurry) {
+    owed = Math.min(owed + (elapsed / 1000) * RATES[speed], pace);
+    const steps = Math.floor(owed);
+    owed -= steps;
+    return steps ? lab.tick(steps) : null;
+  }
+  const wanted = goal === null ? pace : Math.min(pace, Math.ceil((env.episode * elapsed) / LESSON_PACE));
+  const before = lab.sim.step;
+  const start = performance.now();
+  const entry = await lab.tick(wanted);
+  await device.queue.onSubmittedWorkDone();
+  const steps = lab.sim.step - before;
+  if (steps === pace) {
+    const fits = (steps * GPU_BUDGET) / Math.max(performance.now() - start, 0.5);
+    pace = Math.round(Math.max(1, Math.min(fits, pace * 2, 4000)));
+  }
+  return entry;
+}
+
+async function look(now) {
+  const { lab, camera } = session;
+  const key = () => `${camera.picked} ${lab.sim.step} ${lab.sim.live}`;
+  if (now - seenTime < 90 || seenAt === key()) return;
+  seenTime = now;
+  let seen = await lab.inspect(camera.picked);
+  if (!seen && !playing) {
+    // The engine reports an agent on its next step: take one, even if paused.
+    if (await lab.tick(1)) showProgress();
+    seen = await lab.inspect(camera.picked);
+  }
+  if (!seen) return;
+  brainView.update(seen);
+  seenAt = key();
+}
+
+async function frame(now, elapsed) {
+  while (jobs.length) await jobs.shift()();
+  if (!session) return;
+  if (playing) {
+    const entry = await advance(elapsed);
+    if (entry) {
+      if (session.goal !== null && session.lab.generation >= session.goal) finishLesson();
+      showProgress();
+    }
+  }
+  await look(now);
+
+  // At full speed the world is a time-lapse; there is no point in drawing every blur.
+  const wait = !stage.hurry || !playing ? 0 : calm.matches ? 500 : 80;
+  if (now - drawnAt >= wait) {
+    stage.draw();
+    drawnAt = now;
+    const { progress } = session.lab;
+    $('progress').firstElementChild.style.width = `${progress * 100}%`;
+    $('progress').setAttribute('aria-valuenow', Math.round(progress * 100));
+  }
+  if (video?.recorder?.state === 'recording') filmFrame(now);
+  await device.queue.onSubmittedWorkDone();
+}
+
+async function run() {
+  let last = performance.now();
+  for (;;) {
+    const now = await new Promise(requestAnimationFrame);
+    if ($('lab').hidden) return;
+    try {
+      await frame(now, Math.min(now - last, 100));
+    } catch (error) {
+      if (!$('lab').hidden) throw error; // once the device is lost, errors are expected
+    }
+    last = now;
+  }
+}
+
+// ── What is on screen ───────────────────────────────────────────────────────
+
+const metricText = (v) => local(session.env.metric.format(v));
+
+function chartData() {
+  const { lab, env } = session;
+  return {
+    values: lab.history.map((h) => h.metric),
+    top: env.metric.format(1).endsWith('%') ? 1 : null,
+    format: metricText,
+    title: pick(env.metric.label),
+    first: t('first'),
+    empty: t('chartEmpty'),
+  };
+}
+
+function showChart() {
+  const canvas = $('chart');
+  const unit = Math.min(devicePixelRatio, 2);
+  const [width, height] = [canvas.clientWidth * unit, canvas.clientHeight * unit];
+  if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+  drawChart(canvas.getContext('2d'), { x: 0, y: 0, width, height, unit }, chartData());
+}
+
+/** Whatever changes when a generation ends or training starts or stops. */
+function showProgress() {
+  const { lab, env, goal, loaded, camera, scores } = session;
+  const { history, generation } = lab;
+  $('train').textContent = goal === null ? t('train', { n: LESSON }) : t('stop', { n: goal });
+  $('play').textContent = t(playing ? 'pause' : 'play');
+  $('step').disabled = playing;
+  $('status').setAttribute('aria-live', goal === null && speed !== 'max' ? 'polite' : 'off');
+  $('status').textContent = history.length
+    ? t('statusLive', { g: count(generation), now: metricText(history.at(-1).metric), metric: pick(env.metric.label), first: metricText(history[0].metric) })
+    : t(loaded ? 'statusLoaded' : 'statusStart');
+  $('chart').setAttribute('aria-label', `${t('chart')}. ${$('status').textContent}`);
+  $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation || loaded ? 'mindBest' : 'mindFirst');
+  const ready = generation > 0 || !!loaded;
+  for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || testing;
+  $('test').textContent = t(testing ? 'testing' : 'test');
+  $('exam-note').textContent = !ready ? t('trainFirst') : scores && scores.generation !== generation ? t('examOld', { g: count(scores.generation) }) : t('examNote');
+  if (!$('pending').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
+  showChart();
+}
+
+function showAll() {
+  const { env, lab } = session;
+  translatePage();
+  $('language').textContent = t('switchLanguage');
+  $('language').lang = language === 'es' ? 'en' : 'es';
+  choice($('challenges'), environments.map((e) => ({ value: e.id, label: pick(e.title) })), env.id, (id) => {
+    asked++;
+    if (id === session.env.id) return;
+    const known = sessions.get(id);
+    if (known) open(known);
+    else build(environments.find((e) => e.id === id));
+  });
+  choice($('speed'), Object.keys(RATES).map((id) => ({ value: id, label: t(id) })), speed, setSpeed);
+  $('blurb').textContent = `${t('intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
+  $('mind-note').textContent = t('mindNote');
+  $('file-message').textContent = '';
+  if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
+  stage.controls();
+  showExperiment(session, (options) => build(env, { ...options, rewards: lab.rewards }));
+  showResult($('result'), env, session.scores);
+  showProgress();
+}
+
+// ── Actions ─────────────────────────────────────────────────────────────────
+
+function setSpeed(id) {
+  speed = id;
+  session.goal = null;
+  press($('speed'), id);
+  showProgress();
+}
+
+function setPlaying(on) {
+  playing = on;
+  if (!on) session.goal = null;
+  showProgress();
+}
+
+/** The lesson ends at a speed where the result can be watched. */
+function finishLesson() {
+  session.goal = null;
+  if (speed === 'max') setSpeed('normal');
+}
+
+function toggleLesson() {
+  if (session.goal !== null) finishLesson();
+  else {
+    session.goal = session.lab.generation + LESSON;
+    playing = true;
+  }
+  showProgress();
+}
+
+async function test() {
+  testing = true;
+  showProgress();
+  const { env } = session;
+  try {
+    await betweenFrames(async () => {
+      const tested = sessions.get(env.id); // by now it may be a new one
+      const brain = await champion(tested);
+      const { lab } = tested;
+      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), generation: lab.generation };
+    });
+  } finally {
+    testing = false;
+    showProgress();
+  }
+  showResult($('result'), session.env, session.scores);
+}
+
+async function save(kind) {
+  const { env } = session;
+  const brain = await betweenFrames(async () => {
+    const saved = sessions.get(env.id);
+    const best = await champion(saved);
+    return best && saved.lab.export(best);
+  });
+  if (!brain) return;
+  const name = `darwin-${env.id}-g${brain.meta.generations}.${kind}`;
+  if (kind === 'json') download(JSON.stringify(brain), name, 'application/json');
+  else download(toONNX(brain), name, 'application/octet-stream');
+  $('file-message').textContent = t('saved', { f: name });
+}
+
+async function load(file) {
+  if (!file) return;
+  let message;
+  try {
+    const { env, options, weights } = readBrain(await file.text());
+    if (!mayErase(env) || !(await build(env, options, weights))) return;
+    message = t('loaded');
+  } catch (error) {
+    if (!(error instanceof FileError)) throw error;
+    message = t(error.message, { env: error.env && pick(error.env.title) });
+  }
+  $('file-message').textContent = message;
+}
+
+async function toggleVideo() {
+  if (video?.recorder?.state === 'recording') {
+    const blob = await video.stop();
+    $('record').textContent = t('record');
+    download(blob, `darwin-${session.env.id}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
+    return;
+  }
+  if (!Video.supported()) return void ($('status').textContent = t('noVideo'));
+  video ??= new Video(device, navigator.gpu.getPreferredCanvasFormat());
+  video.start();
+}
+
+function filmFrame(now) {
+  const { env, lab, renderer } = session;
+  const { width, height } = video.world;
+  video.frame(now, renderer, stage.view(width, height, 2.5), {
+    title: pick(env.title),
+    generation: t('generation', { g: count(lab.generation) }),
+    chart: chartData(),
+  });
+  $('record').textContent = t('recording', { s: video.seconds });
+  if (video.seconds >= VIDEO_LIMIT) toggleVideo();
+}
+
+// ── Start ───────────────────────────────────────────────────────────────────
+
+function showProblem(kind) {
+  $('lab').hidden = true;
+  $('challenges').hidden = true;
+  $('problem').hidden = false;
+  const show = () => {
+    translatePage();
+    $('language').textContent = t('switchLanguage');
+    $('problem-title').textContent = t(`${kind}Title`);
+    $('problem-text').textContent = t(kind);
+  };
+  show();
+  redraw = show;
+}
+let redraw = () => {
+  brainView.build(session.lab);
+  seenAt = null;
+  showAll();
+};
+
+$('language').onclick = () => {
+  setLanguage(language === 'es' ? 'en' : 'es');
+  redraw();
+};
+$('reload').onclick = () => location.reload();
+$('train').onclick = toggleLesson;
+$('play').onclick = () => setPlaying(!playing);
+$('step').onclick = () => betweenFrames(() => session.lab.tick(1)).then((entry) => entry && showProgress());
+$('restart').onclick = () => {
+  const { env } = session;
+  if (!mayErase(env)) return;
+  betweenFrames(async () => {
+    const wiped = sessions.get(env.id);
+    wiped.lab.restart();
+    Object.assign(wiped, { goal: null, scores: null, champion: null, loaded: null });
+    showAll();
+  });
+};
+$('record').onclick = toggleVideo;
+$('test').onclick = test;
+$('save-json').onclick = () => save('json');
+$('save-onnx').onclick = () => save('onnx');
+$('load').onclick = () => $('file').click();
+$('file').onchange = (e) => {
+  load(e.target.files[0]);
+  e.target.value = '';
+};
+
+async function start() {
+  const adapter = await navigator.gpu?.requestAdapter().catch(() => null);
+  device = await adapter?.requestDevice().catch(() => null);
+  if (!device) return showProblem('noGpu');
+  device.lost.then(() => showProblem('lost'));
+
+  stage = new Stage({ current: () => session, onPick: () => showProgress(), onPause: () => setPlaying(!playing) });
+  stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+  new ResizeObserver(() => session && showChart()).observe($('chart'));
+  build(environments[0]);
+  await run();
+}
+translatePage();
+start();

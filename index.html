@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Darwin GPU</title>
+<meta name="description" content="Cría tu propia IA: miles de redes neuronales pequeñas evolucionan en tu gráfica, dentro del navegador.">
+<meta name="theme-color" content="#241d18">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16C12 14 14 5 22 5a9 11 0 0 1 0 22C14 27 12 18 2 16Z' fill='%23ff7a1f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="src/ui/style.css">
+<script type="module" src="src/ui/main.js"></script>
+</head>
+<body>
+<header>
+  <h1>Darwin GPU</h1>
+  <div id="challenges" class="tabs" role="group" data-label="challenge"></div>
+  <button id="language" class="quiet"></button>
+</header>
+
+<main id="lab">
+  <section id="stage" data-label="world">
+    <p id="blurb"></p>
+    <div id="world">
+      <canvas id="view" tabindex="0" role="application"></canvas>
+      <div id="tools" class="tabs" role="group" data-label="tools"></div>
+      <div id="zoom" role="group" data-label="zoom">
+        <button id="zoom-in" data-label="zoomIn">+</button>
+        <button id="zoom-out" data-label="zoomOut">−</button>
+      </div>
+    </div>
+    <div id="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" data-label="progress"><i></i></div>
+
+    <div id="controls">
+      <button id="train" class="main"></button>
+      <button id="play"></button>
+      <button id="step" data-t="step"></button>
+      <div id="speed" class="tabs" role="group" data-label="speed"></div>
+      <button id="restart" class="quiet" data-t="restart"></button>
+      <button id="record" class="quiet"></button>
+    </div>
+    <p id="status" role="status"></p>
+    <canvas id="chart" role="img"></canvas>
+  </section>
+
+  <section id="experiment">
+    <h2 data-t="experiment"></h2>
+    <div id="pending" hidden>
+      <p id="pending-text"></p>
+      <button id="apply" class="main" data-t="apply"></button>
+      <button id="undo" class="quiet" data-t="undo"></button>
+    </div>
+    <fieldset><legend data-t="senses"></legend><div id="sensors"></div></fieldset>
+    <fieldset><legend data-t="actions"></legend><div id="actions"></div></fieldset>
+    <fieldset><legend data-t="size"></legend><div id="size" class="tabs"></div></fieldset>
+    <fieldset><legend data-t="rewards"></legend><p class="note" data-t="rewardsNote"></p><div id="rewards"></div></fieldset>
+  </section>
+
+  <section id="mind">
+    <h2 id="mind-title"></h2>
+    <p class="note" id="mind-note"></p>
+    <svg id="brain" role="img" data-label="brain"></svg>
+    <p class="note legend"><b class="plus" data-t="plus"></b> <b class="minus" data-t="minus"></b></p>
+
+    <h2 data-t="exam"></h2>
+    <p class="note" id="exam-note"></p>
+    <button id="test" data-t="test"></button>
+    <div id="result" aria-live="polite"></div>
+
+    <h2 data-t="keep"></h2>
+    <p class="note" data-t="keepNote"></p>
+    <div class="row">
+      <button id="save-json">JSON</button>
+      <button id="save-onnx">ONNX</button>
+      <button id="load" class="quiet" data-t="load"></button>
+      <input id="file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <p id="file-message" class="note" role="status"></p>
+  </section>
+</main>
+
+<main id="problem" hidden>
+  <h2 id="problem-title"></h2>
+  <p id="problem-text"></p>
+  <button id="reload" class="main" data-t="reload"></button>
+</main>
+<noscript>Darwin GPU necesita JavaScript. / Darwin GPU needs JavaScript.</noscript>
+</body>
+</html>

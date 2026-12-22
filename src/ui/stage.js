@@ -1,0 +1,190 @@
+// The world on screen: camera, pointer, touch and keyboard.
+import { $, choice, press } from './dom.js';
+import { pick, t } from './i18n.js';
+
+const LOOK = 'look';
+const BRUSH = 6; // radius in world units
+const canvas = $('view');
+const wrap = (v, size) => ((v % size) + size) % size;
+
+export class Stage {
+  /** @param current () => session; @param onPick (agent) => void; @param onPause () => void */
+  constructor({ current, onPick, onPause }) {
+    Object.assign(this, { current, onPick, onPause, tool: LOOK });
+    this.context = canvas.getContext('webgpu');
+    new ResizeObserver(() => this.#resize()).observe(canvas);
+
+    canvas.addEventListener('pointerdown', (e) => this.#down(e));
+    canvas.addEventListener('pointermove', (e) => this.#move(e));
+    canvas.addEventListener('pointerup', (e) => this.#up(e));
+    canvas.addEventListener('pointercancel', () => (this.drag = null));
+    canvas.addEventListener('wheel', (e) => this.#wheel(e), { passive: false });
+    canvas.addEventListener('keydown', (e) => this.#key(e));
+    $('zoom-in').onclick = () => this.zoom(1.4);
+    $('zoom-out').onclick = () => this.zoom(1 / 1.4);
+  }
+
+  get scene() {
+    return this.current().renderer.scene;
+  }
+
+  /** A camera for a new session. */
+  static camera(env) {
+    const [x0, y0, x1, y1] = env.bounds;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: canvas.clientWidth < 600 ? 2.4 : 3.2, picked: 0, follow: false };
+  }
+
+  /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel. */
+  view(width, height, ratio) {
+    const { camera, env, renderer } = this.current();
+    const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
+    if (renderer.scene.fit) return { ...base, ...renderer.scene.fit(width, height) };
+    // Never show more than one copy of a world that wraps around.
+    return { ...base, scale: Math.max(base.scale, Math.max(width, height) / (env.bounds[2] - env.bounds[0])) };
+  }
+
+  /** Redraws the buttons that depend on the challenge and the language. */
+  controls() {
+    const { env } = this.current();
+    const brushes = env.paint?.brushes ?? [];
+    if (!brushes.some((b) => b.id === this.tool)) this.tool = LOOK;
+    $('tools').hidden = !brushes.length;
+    $('zoom').hidden = !!this.scene.fit;
+    const options = [{ value: LOOK, label: t('look') }, ...brushes.map((b) => ({ value: b.id, label: pick(b.label) }))];
+    choice($('tools'), options, this.tool, (tool) => this.#use(tool));
+    this.#use(this.tool);
+    canvas.setAttribute('aria-label', t(this.scene.fit ? 'canvasFit' : 'canvas'));
+  }
+
+  draw() {
+    this.current().renderer.draw(this.context, this.view(canvas.width, canvas.height, this.ratio));
+  }
+
+  zoom(factor) {
+    const { camera } = this.current();
+    // Start from what is on screen, which may be closer than the camera asks for.
+    const shown = this.view(canvas.width, canvas.height, this.ratio).scale / this.ratio;
+    camera.scale = Math.min(24, Math.max(1, shown * factor));
+  }
+
+  #use(tool) {
+    this.tool = tool;
+    press($('tools'), tool);
+    canvas.dataset.tool = tool === LOOK ? LOOK : 'brush';
+    if (tool !== LOOK) this.#stopFollowing();
+  }
+
+  #resize() {
+    this.ratio = Math.min(devicePixelRatio, 2);
+    canvas.width = Math.max(1, Math.round(canvas.clientWidth * this.ratio));
+    canvas.height = Math.max(1, Math.round(canvas.clientHeight * this.ratio));
+  }
+
+  /** World coordinates of a pointer event or of the centre of the screen. */
+  #toWorld(e) {
+    const box = canvas.getBoundingClientRect();
+    const { x, y, scale } = this.view(canvas.width, canvas.height, this.ratio);
+    const dx = ((e ? e.clientX - box.left : box.width / 2) - box.width / 2) * (this.ratio / scale);
+    const dy = ((e ? e.clientY - box.top : box.height / 2) - box.height / 2) * (this.ratio / scale);
+    return [x + dx, this.current().env.wraps ? y + dy : y - dy];
+  }
+
+  /** Leaves the camera where the followed agent is now. */
+  async #stopFollowing() {
+    const { camera, lab, renderer } = this.current();
+    if (!camera.follow) return;
+    const all = this.hurry ? null : await renderer.scene.positions(lab);
+    if (all) [camera.x, camera.y] = all.subarray(camera.picked * 2);
+    camera.follow = false;
+  }
+
+  #down(e) {
+    if (e.button) return;
+    canvas.setPointerCapture(e.pointerId);
+    this.drag = { x: e.clientX, y: e.clientY, moved: false };
+    if (this.tool !== LOOK) this.#paint(this.#toWorld(e));
+  }
+
+  #move(e) {
+    const { drag } = this;
+    if (!drag) return;
+    const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+    if (!drag.moved && Math.hypot(dx, dy) < 5) return;
+    drag.moved = true;
+    if (this.tool !== LOOK) return this.#paint(this.#toWorld(e), this.#toWorld({ clientX: drag.x, clientY: drag.y }), Object.assign(drag, { x: e.clientX, y: e.clientY }));
+    Object.assign(drag, { x: e.clientX, y: e.clientY });
+    this.#pan(-dx, -dy);
+  }
+
+  #up(e) {
+    if (this.drag && !this.drag.moved && this.tool === LOOK) this.#pickNear(e);
+    this.drag = null;
+  }
+
+  #pan(dx, dy) {
+    if (this.scene.fit) return;
+    const { camera, env } = this.current();
+    if (camera.follow) return void this.#stopFollowing();
+    const scale = this.view(canvas.width, canvas.height, this.ratio).scale / this.ratio;
+    camera.x = wrap(camera.x + dx / scale, env.bounds[2]);
+    camera.y = wrap(camera.y + dy / scale, env.bounds[3]);
+  }
+
+  #paint([x, y], from = [x, y]) {
+    const { env, lab } = this.current();
+    const { size, brushes } = env.paint;
+    const { value } = brushes.find((b) => b.id === this.tool);
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - from[0], y - from[1]) / (BRUSH / 2)));
+    for (let k = 1; k <= steps; k++) {
+      const px = wrap(from[0] + ((x - from[0]) * k) / steps, size);
+      const py = wrap(from[1] + ((y - from[1]) * k) / steps, size);
+      // Lab.paint stops at the left and right edges, so paint the other side too.
+      for (const shift of [0, -size, size]) if (px + shift > -BRUSH && px + shift < size + BRUSH) lab.paint(px + shift, py, BRUSH, value);
+    }
+  }
+
+  async #pickNear(e) {
+    const session = this.current();
+    const { camera, lab, env, renderer } = session;
+    const all = await renderer.scene.positions(lab);
+    // While following, the camera is wherever the agent is.
+    if (camera.follow && !this.hurry) [camera.x, camera.y] = all.subarray(camera.picked * 2);
+    const [x, y] = this.#toWorld(e);
+    const size = env.wraps ? env.bounds[2] : Infinity;
+    const gap = (d) => Math.min(Math.abs(d) % size, size - (Math.abs(d) % size));
+    let best = 0, near = Infinity;
+    for (let i = 0; i < all.length / 2; i++) {
+      const d = Math.hypot(gap(all[i * 2] - x), gap(all[i * 2 + 1] - y));
+      if (d < near) [best, near] = [i, d];
+    }
+    this.#choose(session, best);
+  }
+
+  #choose({ camera, renderer }, agent) {
+    camera.picked = agent;
+    camera.follow = !renderer.scene.fit;
+    this.onPick(agent);
+  }
+
+  #wheel(e) {
+    if (this.scene.fit) return;
+    e.preventDefault();
+    this.zoom(Math.exp(-e.deltaY * 0.0015));
+  }
+
+  #key(e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own shortcuts
+    const session = this.current();
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (arrow && this.scene.fit) {
+      const n = session.lab.sim.n;
+      this.#choose(session, (session.camera.picked + arrow[0] - arrow[1] + n) % n);
+    } else if (arrow) this.#pan(arrow[0] * 40, arrow[1] * 40);
+    else if (e.key === '+') this.zoom(1.2);
+    else if (e.key === '-') this.zoom(1 / 1.2);
+    else if (e.key === ' ') this.onPause();
+    else if (e.key === 'Enter') this.tool === LOOK ? this.#pickNear() : this.#paint(this.#toWorld());
+    else return;
+    e.preventDefault();
+  }
+}
