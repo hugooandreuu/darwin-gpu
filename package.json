@@ -1,0 +1,14 @@
+{
+  "name": "darwin-gpu",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Train your own tiny neural networks by evolution, on your GPU, in the browser.",
+  "type": "module",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "test": "node --test test/*.test.js",
+    "test:gpu": "node test/gpu/run.mjs"
+  },
+  "engines": { "node": ">=20" }
+}

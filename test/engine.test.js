@@ -1,0 +1,64 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { forward, fromJSON, offsets, toJSON, weightCount } from '../src/engine/net.js';
+import { ELITE, fitness, nextParents, rank } from '../src/engine/select.js';
+import { sensorLayout, shapeFor, simWGSL, stateLayout } from '../src/engine/codegen.js';
+import { rng } from '../src/engine/rng.js';
+import { environments } from '../src/envs/index.js';
+
+test('forward computes tanh(W2·tanh(W1·x+b1)+b2)', () => {
+  const shape = { inputs: 2, hidden: 1, outputs: 1 };
+  assert.equal(weightCount(shape), 5);
+  const { output } = forward(shape, [0.5, -1, 0.25, 2, 0.1], [1, 0.5]);
+  assert.ok(Math.abs(output[0] - Math.tanh(2 * Math.tanh(0.25) + 0.1)) < 1e-6);
+});
+
+test('weight blocks fill the brain exactly', () => {
+  const shape = { inputs: 7, hidden: 5, outputs: 3 };
+  assert.equal(offsets(shape).outBias + shape.outputs, weightCount(shape));
+});
+
+test('a brain survives JSON, and broken files are rejected', () => {
+  const shape = { inputs: 1, hidden: 1, outputs: 1 };
+  const file = toJSON({ env: 'x', shape, sensors: ['s'], actions: ['a'], weights: new Float32Array([1, 2, 3, 4]) });
+  assert.deepEqual([...fromJSON(JSON.parse(JSON.stringify(file))).weights], [1, 2, 3, 4]);
+  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
+    assert.throws(() => fromJSON(bad));
+});
+
+test('fitness weighs each term, and broken scores go last', () => {
+  const fit = fitness(new Float32Array([1, 2, 3, 4, NaN, 0]), ['a', 'b'], { a: 1, b: -1 });
+  assert.deepEqual([...fit], [-1, -1, -Infinity]);
+  assert.deepEqual([...rank(new Float32Array([1, 5, -Infinity, 5]))], [1, 3, 0, 2]);
+});
+
+test('elites are kept untouched and everyone else descends from the best', () => {
+  const ranking = Uint32Array.from({ length: 100 }, (_, i) => 99 - i);
+  const next = nextParents(ranking, { elite: 0.02, parents: 0.1 }, rng(1));
+  assert.deepEqual([...next.slice(0, 2)], [(99 | ELITE) >>> 0, (98 | ELITE) >>> 0]);
+  assert.ok(next.slice(2).every((p) => p >= 90 && p < 100));
+});
+
+test('the generator repeats itself from the same seed', () => {
+  const [a, b] = [rng(7), rng(7)];
+  assert.deepEqual([a(), a(), a.gauss()], [b(), b(), b.gauss()]);
+});
+
+test('state layout follows WGSL alignment', () => {
+  assert.deepEqual(stateLayout([['pos', 'vec2f'], ['a', 'f32'], ['b', 'vec2f']]), { at: { pos: 0, a: 8, b: 16 }, stride: 24 });
+});
+
+for (const env of environments) {
+  test(`${env.id} fulfils the environment contract`, () => {
+    for (const list of [env.sensors, env.actions, env.rewards]) {
+      assert.ok(list.length);
+      assert.equal(new Set(list.map((x) => x.id)).size, list.length);
+      for (const x of list) assert.ok(x.label.en && x.label.es, `${x.id} needs both languages`);
+    }
+    assert.deepEqual(env.state[0], ['pos', 'vec2f']);
+    const choice = { sensors: [env.sensors[0].id], actions: [env.actions[0].id], hidden: 4 };
+    assert.equal(shapeFor(env, choice).inputs, env.sensors[0].size);
+    assert.ok(sensorLayout(env).size >= env.sensors.length);
+    assert.doesNotMatch(simWGSL(env, choice), /undefined|NaN/);
+  });
+}

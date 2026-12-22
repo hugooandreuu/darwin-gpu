@@ -1,0 +1,219 @@
+// The laboratory: evolves a population, picks a champion and tests it fairly.
+import { Sim } from './sim.js';
+import { sensorLayout } from './codegen.js';
+import { forward, toJSON, weightCount } from './net.js';
+import { fitness, nextParents, rank } from './select.js';
+import { rng } from './rng.js';
+
+export const DEFAULTS = {
+  population: 8192,
+  hidden: 12,
+  seed: 1,
+  mutation: { rate: 0.1, sigma: 0.3 },
+  elite: 0.01,
+  parents: 0.1,
+};
+
+// Seeds for tests are kept apart from the ones used while training and choosing.
+const PICK_SEED = 0x70000000;
+const EVAL_SEED = 0x60000000;
+
+export class Lab {
+  /**
+   * @param options overrides of DEFAULTS, plus `sensors` and `actions` (ids) and
+   *   `rewards` ({termId: weight}). Anything missing uses the environment's defaults.
+   */
+  static async create(device, env, options = {}) {
+    const o = { ...DEFAULTS, ...options };
+    const on = (list) => list.filter((x) => x.on !== false).map((x) => x.id);
+    // Keep the environment's order: it decides which weight belongs to which input.
+    const chosen = (all, ids) => all.filter((x) => ids.includes(x.id)).map((x) => x.id);
+    o.sensors = chosen(env.sensors, o.sensors ?? on(env.sensors));
+    o.actions = chosen(env.actions, o.actions ?? on(env.actions));
+    if (!o.sensors.length || !o.actions.length) throw new Error('Pick at least one sensor and one action');
+    const lab = new Lab();
+    Object.assign(lab, { device, env, options: o, terms: env.rewards.map((r) => r.id) });
+    lab.rewards = { ...Object.fromEntries(env.rewards.map((r) => [r.id, r.weight])), ...o.rewards };
+    lab.sim = await Sim.create(device, env, o);
+    lab.shape = lab.sim.shape;
+    lab.restart();
+    return lab;
+  }
+
+  randomBrains(count, seed) {
+    const g = rng(seed).gauss;
+    return Float32Array.from({ length: count * weightCount(this.shape) }, g);
+  }
+
+  /** Back to generation zero with random brains. */
+  restart() {
+    this.random = rng(this.options.seed);
+    this.sim.setWeights(this.randomBrains(this.sim.n, this.options.seed));
+    this.#begin();
+  }
+
+  /** Back to generation zero, with everybody descending from the given brain. */
+  startFrom(brain) {
+    if (brain.length !== this.sim.W) throw new Error('That brain does not fit this experiment');
+    this.random = rng(this.options.seed);
+    this.sim.setWeights(brain);
+    this.sim.breed(nextParents(new Uint32Array(this.sim.n), this.options, this.random), this.options.mutation, this.options.seed);
+    this.#begin();
+  }
+
+  #begin() {
+    this.generation = 0;
+    this.history = [];
+    this.top = null;
+    this.sim.reset({ seed: this.options.seed });
+  }
+
+  /** Progress of the current generation, 0 to 1. */
+  get progress() {
+    return (this.sim.step % this.env.episode) / this.env.episode;
+  }
+
+  /**
+   * Advances up to `steps`, never past the end of the generation.
+   * Resolves to the new history entry when a generation ends, or to null.
+   */
+  async tick(steps) {
+    const left = this.env.episode - (this.sim.step % this.env.episode);
+    this.sim.run(Math.min(steps, left));
+    return steps >= left ? this.#evolve() : null;
+  }
+
+  async #evolve() {
+    const { sim, terms, options: o } = this;
+    const totals = await sim.readTotals();
+    const fit = fitness(totals, terms, this.rewards);
+    const order = rank(fit);
+    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+    const entry = {
+      generation: this.generation,
+      best: fit[order[0]],
+      mean: mean(fit),
+      metric: this.env.metric.of(this.#sum(totals), sim.n),
+    };
+    this.history.push(entry);
+    sim.breed(nextParents(order, o, this.random), o.mutation, Math.floor(this.random() * 2 ** 32));
+    // Elites sit untouched in the first slots, best first.
+    this.top = Math.max(1, Math.round(sim.n * o.elite));
+    this.generation++;
+    sim.clearTotals();
+    sim.seed = (o.seed + this.generation) >>> 0; // new starting points every generation
+    return entry;
+  }
+
+  #sum(totals) {
+    const out = Object.fromEntries(this.terms.map((t) => [t, 0]));
+    totals.forEach((v, i) => (out[this.terms[i % this.terms.length]] += v));
+    return out;
+  }
+
+  /** A second world, same size, so testing never disturbs the one being trained. */
+  async #testSim() {
+    return (this.tester ??= await Sim.create(this.device, this.env, this.options));
+  }
+
+  async #trial(weights, seed, mask = 0) {
+    const sim = await this.#testSim();
+    sim.setWeights(weights);
+    sim.mask = mask;
+    sim.reset({ seed, vary: true });
+    sim.run(this.env.episode);
+    return sim.readTotals();
+  }
+
+  /**
+   * The best brain found so far. One good score can be luck, so the finalists
+   * play again, many copies each, in a world none of them has seen.
+   */
+  async champion(finalists = 32) {
+    if (!this.top) throw new Error('Finish at least one generation first');
+    const { W, n } = this.sim;
+    const k = Math.min(finalists, this.top);
+    const brains = new Float32Array(await this.sim.read(this.sim.weights, 0, k * W * 4));
+    const fit = fitness(await this.#trial(brains, PICK_SEED), this.terms, this.rewards);
+    const score = new Float32Array(k);
+    const copies = new Float32Array(k);
+    for (let i = 0; i < n; i++) {
+      score[i % k] += fit[i];
+      copies[i % k]++;
+    }
+    const best = rank(score.map((s, i) => s / copies[i]))[0];
+    return brains.slice(best * W, (best + 1) * W);
+  }
+
+  /**
+   * Scores a brain against random ones in worlds never used for training.
+   * `without` lists sensors to switch off, to see how much the brain relies on them.
+   * @returns {{champion:number, random:number, without:Object<string,number>}} in the environment's metric
+   */
+  async evaluate(brain, { worlds = 3, without = [] } = {}) {
+    const run = async (weights, mask) => {
+      let total = 0;
+      for (let w = 0; w < worlds; w++)
+        total += this.env.metric.of(this.#sum(await this.#trial(weights, EVAL_SEED + w, mask)), this.sim.n);
+      return total / worlds;
+    };
+    const out = {
+      champion: await run(brain),
+      random: await run(this.randomBrains(this.sim.n, EVAL_SEED)),
+      without: {},
+    };
+    for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));
+    return out;
+  }
+
+  /** What agent `i` is sensing, thinking and doing right now. */
+  async inspect(i) {
+    const { sim, env } = this;
+    if (sim.probe !== i) {
+      sim.probe = i;
+      return null; // the numbers arrive with the next step
+    }
+    const { at, size } = sensorLayout(env);
+    const live = sim.live;
+    const [raw, weights] = await Promise.all([sim.read(sim.buffers.info, sim.n * 4), sim.readBrain(i)]);
+    if (live !== sim.live) return null;
+    const data = new Float32Array(raw);
+    const input = Float32Array.from(
+      env.sensors.filter((s) => this.options.sensors.includes(s.id)).flatMap((s) => [...data.slice(at[s.id], at[s.id] + s.size)]),
+    );
+    const slots = this.options.actions.map((id) => env.actions.findIndex((a) => a.id === id));
+    return { weights, input, ...forward(this.shape, weights, input), gpuOutput: slots.map((s) => data[size + s]) };
+  }
+
+  /** Positions of everybody: Float32Array of x,y pairs. Useful to click on one. */
+  async positions() {
+    const { stride, at } = this.sim.layout;
+    const raw = new Float32Array(await this.sim.read(this.sim.buffers.state));
+    const out = new Float32Array(this.sim.n * 2);
+    for (let i = 0; i < this.sim.n; i++) out.set(raw.subarray((i * stride + at.pos) / 4, (i * stride + at.pos) / 4 + 2), i * 2);
+    return out;
+  }
+
+  /** Paints a disc of the world with one of `env.paint.brushes`. Coordinates in world units. */
+  paint(x, y, radius, value) {
+    const { buffer, size } = this.env.paint;
+    for (let dy = -radius; dy <= radius; dy++) {
+      const half = Math.floor(Math.sqrt(radius * radius - dy * dy));
+      const row = ((Math.floor(y) + dy) % size + size) % size;
+      const from = Math.max(0, Math.floor(x) - half);
+      const to = Math.min(size - 1, Math.floor(x) + half);
+      if (to >= from)
+        this.device.queue.writeBuffer(this.sim.envBuffers[buffer], (row * size + from) * 4, new Uint32Array(to - from + 1).fill(value));
+    }
+  }
+
+  export(brain, meta = {}) {
+    const { sensors, actions } = this.options;
+    return toJSON({ env: this.env.id, shape: this.shape, sensors, actions, weights: brain, meta: { rewards: this.rewards, generations: this.generation, ...meta } });
+  }
+
+  destroy() {
+    this.sim.destroy();
+    this.tester?.destroy();
+  }
+}

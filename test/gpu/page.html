@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GPU tests</title>
+<script type="module">
+import { environments } from '../../src/envs/index.js';
+import { Lab } from '../../src/engine/lab.js';
+
+const q = new URLSearchParams(location.search);
+const out = { failed: [] };
+const check = (ok, name) => { if (!ok) out.failed.push(name); };
+try {
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  const device = await adapter.requestDevice();
+  device.onuncapturederror = (e) => out.failed.push(`WebGPU: ${e.error.message.slice(0, 600)}`);
+  out.gpu = `${adapter.info.vendor} ${adapter.info.architecture}`;
+
+  for (const env of environments) {
+    if (q.get('env') && q.get('env') !== env.id) continue;
+    const r = (out[env.id] = {});
+    const lab = await Lab.create(device, env, { seed: +q.get('seed') || 1 });
+    r.weights = lab.sim.W;
+
+    // The shader and the CPU version of the network must agree.
+    await lab.inspect(5);
+    await lab.tick(10);
+    const seen = await lab.inspect(5);
+    const gap = Math.max(...seen.output.map((v, i) => Math.abs(v - seen.gpuOutput[i])));
+    r.cpuGpuGap = +gap.toExponential(1);
+    check(gap < 1e-3, `${env.id}: CPU and GPU networks disagree by ${gap}`);
+
+    const generations = +q.get('gens') || 60;
+    const t0 = performance.now();
+    while (lab.generation < generations) await lab.tick(1e9);
+    r.seconds = +((performance.now() - t0) / 1000).toFixed(1);
+    r.msPerStep = +((performance.now() - t0) / (generations * env.episode)).toFixed(3);
+    r.curve = lab.history.filter((_, i) => i % Math.ceil(generations / 8) === 0 || i === generations - 1).map((h) => [h.generation, +h.best.toFixed(1), +h.mean.toFixed(1), +h.metric.toFixed(3)]);
+
+    const brain = await lab.champion();
+    r.eval = await lab.evaluate(brain, { without: lab.options.sensors });
+    check(r.eval.champion > r.eval.random * 1.5 + 0.01, `${env.id}: the champion does not beat random brains`);
+    if (env.id === 'creatures') { lab.paint(100, 100, 8, 3); lab.paint(2, 2, 6, 1); await lab.tick(5); }
+    lab.startFrom(brain);
+    await lab.tick(1e9);
+    r.restartedMetric = +lab.history[0].metric.toFixed(3);
+    lab.destroy();
+  }
+} catch (e) {
+  out.error = String(e.stack || e);
+}
+await fetch('/result', { method: 'POST', body: JSON.stringify(out) });
+</script>
