@@ -9,12 +9,13 @@ export function showResult(box, env, scores) {
   const name = (id) => pick(env.sensors.find((s) => s.id === id).label);
   const show = (v) => local(env.metric.format(v));
   const metric = pick(env.metric.label);
-  const { level, times, needs, hinders } = verdict(scores, env.metric.margin);
+  const { level, times, needs, hinders, steady } = verdict(scores, env.metric.margin);
 
   const key = times ? 'verdictTimes' : { better: 'verdictBetter', slight: 'verdictSlight', same: 'verdictSame', worse: 'verdictWorse' }[level];
   const sentences = [t(key, { a: show(champion), b: show(random), metric, x: times && local(times.toFixed(times < 10 ? 1 : 0)) })];
   if (level === 'better') {
-    sentences.push(needs ? t('needs', { s: name(needs), v: show(without[needs]) }) : t('needsNone'));
+    if (needs) sentences.push(t('needs', { s: name(needs), v: show(without[needs]) }));
+    else if (steady) sentences.push(t('needsNone'));
     if (hinders) sentences.push(t('hinders', { s: name(hinders), v: show(without[hinders]) }));
   }
 

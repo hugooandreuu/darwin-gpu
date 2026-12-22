@@ -101,11 +101,12 @@ fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   let next=((*s).pos+speed*vec2f(cos(dir),sin(dir))+f32(G))%f32(G);
   let c=cell(next); let what=atomicLoad(&grid[c]);
   (*s).dir=dir%6.2831853; (*s).speed=speed; (*s).fed*=0.96;
-  if(what!=3u){(*s).pos=next;}
+  let free=what!=3u||atomicLoad(&grid[before])==3u; // who is already inside a wall can walk out
+  if(free){(*s).pos=next;}
   if(what==1u||what==2u){
     if(atomicCompareExchangeWeak(&grid[c],what,0u).exchanged){(*r)[what-1u]=1.0; (*s).fed=select(-1.0,1.0,what==1u);}
   }
-  (*r)[2]=speed*0.02; (*r)[3]=min(f32(atomicLoad(&crowd[c]))-f32(c==before),3.0)*0.02; // not counting itself
+  (*r)[2]=select(0.0,speed,free)*0.02; (*r)[3]=min(f32(atomicLoad(&crowd[c]))-f32(c==before),3.0)*0.02; // not counting itself
   return false;
 }`,
 };

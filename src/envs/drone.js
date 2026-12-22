@@ -29,14 +29,15 @@ export default {
   rewards: [
     { id: 'rings', weight: 10, min: 0, max: 20, label: { en: 'Crossing a ring', es: 'Cruzar un aro' } },
     { id: 'progress', weight: 4, min: 0, max: 10, label: { en: 'Getting closer to the next one', es: 'Acercarse al siguiente' } },
-    { id: 'failed', weight: -4, min: -10, max: 0, label: { en: 'Crashing or missing a ring', es: 'Estrellarse o saltarse un aro' } },
+    { id: 'failed', weight: -30, min: -40, max: 0, label: { en: 'Crashing or missing a ring', es: 'Estrellarse o saltarse un aro' } },
     { id: 'jerky', weight: 0, min: -5, max: 5, label: { en: 'Turning sharply', es: 'Girar con brusquedad' } },
   ],
   metric: {
-    of: (sum, n) => sum.rings / n,
+    // Per attempt, not per drone: with rings per drone, crashing just past the first ring to start again looks like flying.
+    of: (sum, n) => sum.rings / (n + sum.failed),
     format: (v) => v.toFixed(1),
     margin: 2, // advantage over random brains that counts as having learned
-    label: { en: 'rings per drone', es: 'aros por dron' },
+    label: { en: 'rings in a row', es: 'aros seguidos' },
   },
 
   buffers: [],

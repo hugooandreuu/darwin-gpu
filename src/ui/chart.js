@@ -15,11 +15,11 @@ function roundUp(v) {
  * @param data {values, top, format, title, first, empty}; `top` caps the scale (1 for percentages)
  */
 export function drawChart(ctx, { x, y, width, height, unit }, { values, top, format, title, first, empty }) {
-  const text = (s, tx, ty, size, colour, align = 'left', weight = 400) => {
+  const text = (s, tx, ty, size, colour, align = 'left', weight = 400, room) => {
     ctx.font = `${weight} ${size * unit}px ${FONT}`;
     ctx.fillStyle = colour;
     ctx.textAlign = align;
-    ctx.fillText(s, tx, ty);
+    ctx.fillText(s, tx, ty, room);
   };
   ctx.save();
   ctx.translate(x, y);
@@ -27,7 +27,7 @@ export function drawChart(ctx, { x, y, width, height, unit }, { values, top, for
   ctx.fillRect(0, 0, width, height);
 
   const span = Math.max(20, roundUp(Math.max(1, values.length - 1)));
-  const peak = roundUp(Math.max(...values, 1e-3) * 1.05);
+  const peak = roundUp(values.reduce((a, b) => Math.max(a, b), 1e-3) * 1.05);
   const high = top ? Math.min(top, peak) : peak;
   const left = 46 * unit, right = width - 64 * unit, up = 38 * unit, down = height - 30 * unit;
   const px = (g) => left + ((right - left) * g) / span;
@@ -63,7 +63,7 @@ export function drawChart(ctx, { x, y, width, height, unit }, { values, top, for
 
   text(title, left, 22 * unit, 14, INK, 'left', 600);
   if (!values.length) {
-    text(empty, (left + right) / 2, (up + down) / 2, 14, INK, 'center');
+    text(empty, width / 2, (up + down) / 2, 14, INK, 'center', 400, width - 16 * unit);
     ctx.restore();
     return;
   }

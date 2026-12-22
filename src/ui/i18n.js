@@ -41,6 +41,7 @@ const texts = {
   recording: { es: 'Parar y descargar ({s} s)', en: 'Stop and download ({s} s)' },
   noVideo: { es: 'Este navegador no puede grabar vídeo.', en: 'This browser cannot record video.' },
 
+  loading: { es: 'Preparando el mundo…', en: 'Getting the world ready…' },
   statusStart: {
     es: 'Generación 0: actúan al azar. Pulsa «Entrenar» y mira la curva.',
     en: 'Generation 0: they act at random. Press “Train” and watch the curve.',
@@ -125,6 +126,7 @@ const texts = {
   keep: { es: 'Llévatela', en: 'Take it with you' },
   keepNote: { es: 'JSON para volver a cargarla aquí; ONNX para usarla en tus programas.', en: 'JSON to load it back here; ONNX to use it in your own programs.' },
   erase: { es: 'Se borrarán las {n} generaciones entrenadas de «{env}». ¿Seguir?', en: 'The {n} generations trained in “{env}” will be erased. Go on?' },
+  eraseLoaded: { es: 'Se quitará el cerebro que has cargado en «{env}». ¿Seguir?', en: 'The brain you loaded in “{env}” will be removed. Go on?' },
   load: { es: 'Cargar un JSON', en: 'Load a JSON' },
   saved: { es: 'Descargado: {f}', en: 'Downloaded: {f}' },
   loaded: { es: 'Cargado. Todos parten de ese cerebro: pruébalo o sigue entrenando.', en: 'Loaded. Everybody starts from that brain: test it or keep training.' },
@@ -136,6 +138,18 @@ const texts = {
   noGpu: {
     es: 'Darwin GPU entrena dentro de tu gráfica con WebGPU. Ábrelo en Chrome o Edge al día, en Safari 26 o en un ordenador. Si ya usas uno de ellos, activa la aceleración por hardware en los ajustes y reinicia el navegador.',
     en: 'Darwin GPU trains inside your graphics card using WebGPU. Open it in an up-to-date Chrome or Edge, in Safari 26, or on a computer. If you already use one of them, turn on hardware acceleration in its settings and restart it.',
+  },
+  about: {
+    es: 'Miles de drones que han aprendido solos a cruzar un circuito de aros. Tú eliges qué percibe la IA y qué se le premia, la ves aprender y te llevas la mejor.',
+    en: 'Thousands of drones that taught themselves to fly through a circuit of rings. You choose what the AI senses and what gets rewarded, watch it learn and take the best one with you.',
+  },
+  aboutImage: { es: 'Drones cruzando aros en un mundo en 3D', en: 'Drones flying through rings in a 3D world' },
+  copy: { es: 'Copiar el enlace', en: 'Copy the link' },
+  copied: { es: 'Enlace copiado', en: 'Link copied' },
+  failedTitle: { es: 'El laboratorio no ha podido arrancar', en: 'The laboratory could not start' },
+  failed: {
+    es: 'La gráfica ha dado un error. Cierra otras pestañas o programas que la estén usando y recarga la página. Lo entrenado aquí no se puede recuperar.',
+    en: 'The graphics card returned an error. Close other tabs or programs that are using it and reload the page. What you trained here cannot be recovered.',
   },
   lostTitle: { es: 'Se ha perdido la conexión con la gráfica', en: 'The connection to the graphics card was lost' },
   lost: {

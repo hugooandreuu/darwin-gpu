@@ -22,6 +22,7 @@ export function showExperiment(session, onBuild) {
     $('pending-text').textContent = !valid ? t('needOne') : lab.generation ? t('pending', { n: count(lab.generation) }) : t('pendingLoaded');
     $('apply').hidden = !valid;
   };
+  if ($('pending').contains(document.activeElement)) $('experiment-title').focus(); // its button is about to go
   $('pending').hidden = true;
   $('apply').onclick = () => onBuild(draft);
   $('undo').onclick = again;

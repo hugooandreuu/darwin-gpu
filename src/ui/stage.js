@@ -104,6 +104,7 @@ export class Stage {
     const { camera, lab, renderer } = this.current();
     if (!camera.follow) return;
     const all = this.hurry ? null : await renderer.scene.positions(lab);
+    if (!camera.follow) return; // an earlier call got here first, and the view may have moved since
     if (all) [camera.x, camera.y] = all.subarray(camera.picked * 2);
     camera.follow = false;
   }

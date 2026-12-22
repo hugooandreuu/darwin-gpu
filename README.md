@@ -20,15 +20,19 @@ It needs a browser with WebGPU. There are no dependencies and no build step; Nod
 
 Three runs per challenge with the default settings, 60 generations, 8,192 agents. Each champion is tested in worlds that were not used to train or choose it.
 
-| Challenge | Champion | Random brains | Without its key sense |
+| Challenge | Champion | Random brains | Same champion with one sense blocked |
 |---|---|---|---|
-| Creatures: meals each | 67–71 | 17 | 27–28 (no smell of food) |
-| Rocket: good landings | 97–98% | 0% | 0% (no velocity) |
-| Racing drone, in 3D: rings crossed | 19.6–20.6 | 0.06 | 0–2 (no view of the ring after the next) |
+| Creatures: meals each | 66–73 | 17 | 22–27 (smell of food) |
+| Rocket: good landings | 94–100% | 0% | 0% (velocity) |
+| Racing drone, in 3D: rings in a row | 5.5–8.2 | 0 | 0–0.2 (view of the next ring) |
 
-Training takes about 3 seconds for the creatures and 1 second for the rocket or the drone on an RTX 5070 at full speed. `npm run test:gpu` repeats all of this.
+Blocking a sense means feeding it zeros, which the network may never have met in training. So the last column shows that the champion depends on that sense, not how well one trained without it would do. It is one example per challenge: the champions depend on several senses, and which one matters most changes between runs.
 
-The rocket and drone runs are repeatable from their seed. The creatures are not exactly: when two reach the same food, the GPU decides who eats it.
+`npm run test:gpu` repeats all of this. Without drawing anything, those 60 generations take about 3 seconds for the creatures, 2 for the drone and 1 for the rocket on a laptop RTX 5070. The page goes slower on purpose, so you can watch the curve grow.
+
+On the same machine, the rocket and drone runs are repeatable from their seed. The creatures are not exactly: when two reach the same food, the GPU decides who eats it.
+
+"Rings in a row" counts the rings crossed per attempt, and a crash starts a new attempt. An earlier version counted rings per drone, and evolution found the loophole: cross the first ring or two, crash and start again at the beginning. It scored about 20 while managing little more than one ring per attempt, so both the measure and the cost of a crash changed.
 
 The drone is a simplified one: a rigid body with thrust, drag and turning rates that take a moment to respond, and no wind, motors or battery. It has not flown outside this page.
 
@@ -51,11 +55,11 @@ A good score can be luck, or come from living off the others. So the champion is
 
 ## Add a challenge
 
-Write one file in `src/envs/` with its sensors, actions, rewards and three WGSL functions (`env_init`, `env_sense` and `env_step`), add it to `src/envs/index.js` and give it a drawing in `src/render/`. The engine generates the rest of the shader. [`lander.js`](src/envs/lander.js) is the short example: it was added without changing the engine. For a 3D one, [`drone.js`](src/envs/drone.js) and its drawing use the camera in [`space.js`](src/render/space.js).
+Write one file in `src/envs/` with its sensors, actions, rewards and three WGSL functions (`env_init`, `env_sense` and `env_step`), add it to `src/envs/index.js`, give it a drawing in `src/render/` listed in `scenes` ([`renderer.js`](src/render/renderer.js)) and add it to `CHALLENGES` in `test/ui.mjs`. The engine generates the rest of the shader. [`lander.js`](src/envs/lander.js) is the short example. For a 3D one, [`drone.js`](src/envs/drone.js) and its drawing use the camera in [`space.js`](src/render/space.js).
 
 ## Use your AI somewhere else
 
-The ONNX file takes `observation` (`[batch, inputs]`) and returns `action` (`[batch, outputs]`, from -1 to 1). The order of the inputs is in the `sensors` metadata of the file.
+The ONNX file takes `observation` (`[batch, inputs]`) and returns `action` (`[batch, outputs]`, from -1 to 1). The `sensors` and `actions` metadata of the file give their order by name, not their sizes or units. To feed it from your own program you have to compute the same numbers as `env_sense` in the file of the challenge ([`src/envs/`](src/envs)), with the same scales, and apply the actions as `env_step` does.
 
 ```python
 import onnxruntime as ort
@@ -75,4 +79,4 @@ node test/onnx.mjs   # compares the export with onnxruntime (needs Python)
 
 - Small networks without memory: they react to what they sense now.
 - Evolution works well for problems this size. For large networks, gradient methods are the right tool.
-- On phones it has only been tried in an emulator.
+- On phones it has only been tried in an emulator. There, one finger scrolls the page, so the 3D camera turns but does not tilt.

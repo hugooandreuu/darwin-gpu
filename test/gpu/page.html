@@ -41,7 +41,17 @@ try {
       r.champion = +e.champion.toFixed(2);
       r.random = +e.random.toFixed(2);
       r.without = Object.entries(e.without).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
-      check(e.champion > e.random * 1.5 + 0.01, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+      const { margin } = env.metric;
+      check(e.champion - e.random >= margin, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+      check(e.champion - Math.min(...Object.values(e.without)) >= margin, `${env.id}, seed ${seed}: blocking its senses changes nothing`);
+
+      // Same seed, same history. In a shared world the GPU decides who eats first.
+      if (!env.world) {
+        const twin = await Lab.create(device, env, { seed });
+        while (twin.generation < 5) await twin.tick(1e9);
+        check(JSON.stringify(twin.history) === JSON.stringify(lab.history.slice(0, 5)), `${env.id}, seed ${seed}: not repeatable`);
+        twin.destroy();
+      }
 
       // Same brain everywhere, same start: a new generation must not favour any slot.
       if (!env.world) {

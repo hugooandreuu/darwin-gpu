@@ -142,11 +142,12 @@ export class Lab {
     if (!this.top) throw new Error('Finish at least one generation first');
     const { W, n } = this.sim;
     const k = Math.min(finalists, this.top);
+    const rewards = { ...this.rewards }; // they may change while the finalists play
     const brains = new Float32Array(await this.sim.read(this.sim.weights, 0, k * W * 4));
     const score = new Float32Array(k);
     for (let i = 0; i < k; i++) {
       const totals = await this.#trial(brains.subarray(i * W, (i + 1) * W), PICK_SEED);
-      score[i] = fitness(totals, this.terms, this.rewards).reduce((a, b) => a + b, 0) / n;
+      score[i] = fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / n;
     }
     const best = rank(score)[0];
     return brains.slice(best * W, (best + 1) * W);

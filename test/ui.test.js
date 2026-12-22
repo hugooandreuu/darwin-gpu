@@ -25,6 +25,12 @@ test('"times more" is not claimed when chance scores nothing', () => {
   assert.equal(verdict({ champion: 18.9, random: 0.06, without: { a: 1 } }, 2).times, null, 'nor when it scores next to nothing');
 });
 
+test('"no sense is essential" is only said when it is true', () => {
+  assert.equal(verdict({ champion: 40, random: 5, without: { a: 39, b: 41 } }).steady, true);
+  assert.deepEqual(verdict({ champion: 6, random: 0, without: { a: 3.6, b: 6 } }, 5), { level: 'better', times: null, needs: null, hinders: null, steady: false });
+  assert.equal(verdict({ champion: 40, random: 5, without: { a: 39, b: 48 } }).steady, false);
+});
+
 const shape = { inputs: 2, hidden: 4, outputs: 1 };
 const file = (changes) =>
   JSON.stringify({ ...toJSON({ env: 'creatures', shape, sensors: ['crowd', 'wall'], actions: ['turn'], weights: new Float32Array(weightCount(shape)) }), ...changes });

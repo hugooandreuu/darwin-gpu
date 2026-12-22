@@ -45,7 +45,7 @@ async function build(env, options = {}, weights = null) {
     }
     replace(env, lab, weights);
     return true;
-  });
+  }).catch(failed);
 }
 
 function replace(env, lab, weights) {
@@ -61,6 +61,7 @@ function replace(env, lab, weights) {
 
 function open(next) {
   session = next;
+  $('lab').inert = false;
   brainView.build(session.lab);
   seenAt = null;
   showAll();
@@ -77,8 +78,10 @@ async function champion(of) {
 
 /** True if there is nothing to lose in a challenge, or the person agrees to lose it. */
 function mayErase(env) {
-  const n = sessions.get(env.id)?.lab.generation;
-  return !n || confirm(t('erase', { n: count(n), env: pick(env.title) }));
+  const known = sessions.get(env.id);
+  const n = known?.lab.generation;
+  if (!n && !known?.loaded) return true;
+  return confirm(n ? t('erase', { n: count(n), env: pick(env.title) }) : t('eraseLoaded', { env: pick(env.title) }));
 }
 
 // Anything that replaces or tests a laboratory runs between two frames, never during a step.
@@ -126,7 +129,7 @@ async function look(now) {
     if (await lab.tick(1)) showProgress();
     seen = await lab.inspect(camera.picked);
   }
-  if (!seen) return;
+  if (!seen || session.lab !== lab) return; // the challenge may have changed while the GPU answered
   brainView.update(seen);
   seenAt = key();
 }
@@ -164,10 +167,7 @@ async function run() {
     try {
       await frame(now, Math.min(now - last, 100));
     } catch (error) {
-      // Losing the device breaks the read in progress, sometimes before the page hears about the loss.
-      const lost = await Promise.race([device.lost, new Promise((ok) => setTimeout(ok, 1000))]);
-      if (!lost) throw error;
-      return;
+      return void failed(error);
     }
     last = now;
   }
@@ -211,17 +211,17 @@ function showProgress() {
   $('chart').setAttribute('aria-label', `${t('chart')}. ${$('status').textContent}`);
   $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation || loaded ? 'mindBest' : 'mindFirst');
   const ready = generation > 0 || !!loaded;
-  for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || testing;
+  for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || (testing && id !== 'test');
+  $('test').setAttribute('aria-disabled', testing); // not `disabled`, which would lose the keyboard focus
   $('test').textContent = t(testing ? 'testing' : 'test');
   $('exam-note').textContent = !ready ? t('trainFirst') : scores && scores.generation !== generation ? t('examOld', { g: count(scores.generation) }) : t('examNote');
-  if (!$('pending').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
+  if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
   showChart();
 }
 
 function showAll() {
   const { env, lab } = session;
   translatePage();
-  $('language').textContent = t('switchLanguage');
   $('language').lang = language === 'es' ? 'en' : 'es';
   choice($('challenges'), environments.map((e) => ({ value: e.id, label: pick(e.title) })), env.id, (id) => {
     asked++;
@@ -272,6 +272,7 @@ function toggleLesson() {
 }
 
 async function test() {
+  if (testing) return;
   testing = true;
   showProgress();
   const { env } = session;
@@ -321,11 +322,12 @@ async function toggleVideo() {
   if (video?.recorder?.state === 'recording') {
     const blob = await video.stop();
     $('record').textContent = t('record');
-    download(blob, `darwin-${session.env.id}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
+    download(blob, `darwin-${video.env}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
     return;
   }
   if (!Video.supported()) return void ($('status').textContent = t('noVideo'));
   video ??= new Video(device, navigator.gpu.getPreferredCanvasFormat());
+  video.env = session.env.id; // the challenge on screen may be another one by the end
   video.start();
 }
 
@@ -347,16 +349,33 @@ function showProblem(kind) {
   $('lab').hidden = true;
   $('challenges').hidden = true;
   $('problem').hidden = false;
+  // Whoever cannot run it here at least sees what it is and takes the link to another device.
+  $('about').hidden = $('copy').hidden = kind !== 'noGpu';
+  $('reload').classList.toggle('main', kind !== 'noGpu');
   const show = () => {
     translatePage();
-    $('language').textContent = t('switchLanguage');
     $('problem-title').textContent = t(`${kind}Title`);
     $('problem-text').textContent = t(kind);
   };
   show();
   redraw = show;
 }
+/** Something broke for good: says so, unless it was the loss of the device, which has its own message. */
+async function failed(error) {
+  // Losing the device breaks whatever is in progress, sometimes before the page hears about the loss.
+  const lost = await Promise.race([device?.lost, new Promise((ok) => setTimeout(ok, 1000))]);
+  if (!lost) {
+    console.error(error);
+    showProblem('failed');
+  }
+  return false;
+}
+function showLoading() {
+  translatePage();
+  $('status').textContent = t('loading');
+}
 let redraw = () => {
+  if (!session) return showLoading();
   brainView.build(session.lab);
   seenAt = null;
   showAll();
@@ -367,6 +386,11 @@ $('language').onclick = () => {
   redraw();
 };
 $('reload').onclick = () => location.reload();
+$('copy').onclick = () =>
+  navigator.clipboard.writeText(location.href).then(
+    () => ($('copy').textContent = t('copied')),
+    () => prompt(t('copy'), location.href), // some browsers inside other apps do not allow it
+  );
 $('train').onclick = toggleLesson;
 $('play').onclick = () => setPlaying(!playing);
 $('step').onclick = () => betweenFrames(() => session.lab.tick(1)).then((entry) => entry && showProgress());
@@ -402,5 +426,5 @@ async function start() {
   build(environments[0]);
   await run();
 }
-translatePage();
-start();
+showLoading();
+start().catch(failed);

@@ -83,6 +83,17 @@ const shot = async (name, clip) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full'), clip });
   fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
+/** The largest difference between two pictures in any channel of any pixel, from 0 to 255. */
+const contrast = (...pictures) =>
+  js(`(async () => {
+    const [a, b] = await Promise.all(${JSON.stringify(pictures.map((p) => p.toString('base64')))}.map(async (text) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    return a.length === b.length ? a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0) : 255;
+  })()`);
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
 const open = async () => {
   await send('Page.navigate', { url });
@@ -185,6 +196,8 @@ async function challenge(env) {
   await until(`document.querySelector('.verdict')`);
   check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
   check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
+  await click('#restart');
+  check(/Se quitará el cerebro/.test(dialogs.pop()), `${env}: starting over asks before removing the loaded brain`);
   fs.rmSync(await downloaded('.json'));
   fs.rmSync(await downloaded('.onnx'));
 
@@ -199,7 +212,12 @@ async function challenge(env) {
   await sleep(2000);
   await shot(`ui-mobile-${env}`);
   await shot(`ui-mobile-${env}-full`);
-  check(await js('document.documentElement.scrollWidth <= innerWidth'), `${env}: nothing overflows on a phone`);
+  // Not against innerWidth: on a phone the window itself grows with the page.
+  const wide = () => js(`Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.tabs')].map((e) => e.getBoundingClientRect().left + e.scrollWidth))`);
+  check((await wide()) <= 390, `${env}: nothing overflows on a phone`);
+  await size(320, 640, true);
+  await shot(`ui-small-${env}`);
+  check((await wide()) <= 320, `${env}: nor on a small one`);
 }
 
 /** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
@@ -221,6 +239,13 @@ async function page() {
     fs.rmSync(file);
   }
 
+  // Nor may the brain of one end up in the drawing of another: that would be an error in the console.
+  for (let k = 0; k < 24; k++) {
+    await choose(CHALLENGES[k % CHALLENGES.length]);
+    await sleep(60);
+  }
+  check(!errors.length, 'switching while it runs draws the right brain');
+
   // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
   await click('#challenges [data-value=drone]');
   await click('#play');
@@ -229,17 +254,18 @@ async function page() {
   // Only the world: the brain next to it may refresh once more after pausing.
   const still = async (name) => (await shot(name, world), fs.readFileSync(path.join(OUT, `${name}.png`)));
   const views = [await still('ui-drone-front'), await still('ui-drone-front')];
-  check(views[0].equals(views[1]), 'drone: paused, the picture stays still');
+  // The GPU may round a few pixels of the same picture one level (of 255) up or down.
+  check((await contrast(views[0], views[1])) <= 1, 'drone: paused, the picture stays still');
   const shown = await text('#mind-title');
   await mouse('mousePressed', cx, cy);
   for (let k = 1; k <= 10; k++) await mouse('mouseMoved', cx + k * 15, cy + k * 4);
   await mouse('mouseReleased', cx + 150, cy + 40);
   views.push(await still('ui-drone-turned'));
-  check(!views[2].equals(views[1]) && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
+  check((await contrast(views[1], views[2])) > 60 && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -400 });
   await sleep(300);
   views.push(await still('ui-drone-close'));
-  check(!views[3].equals(views[2]), 'drone: the wheel moves it closer');
+  check((await contrast(views[2], views[3])) > 60, 'drone: the wheel moves it closer');
   await click('#play');
   await click('#challenges [data-value=lander]');
 
@@ -257,6 +283,10 @@ async function page() {
   await shot('ui-lander-new');
 
   await click('#challenges [data-value=creatures]');
+  await size(1165, 720);
+  check(await js(`(() => { const [a, b] = ['#tools', '#zoom'].map((s) => document.querySelector(s).getBoundingClientRect()); return b.bottom <= a.top || b.top >= a.bottom || b.left >= a.right; })()`), 'the zoom buttons leave the brushes alone');
+  await shot('ui-narrow');
+  await size(1440, 900);
   await click('#tools [data-value=wall]');
   await click('#play');
   const [x, y] = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.3, b.top + b.height * 0.4] })()`);
@@ -286,6 +316,12 @@ async function page() {
   await js('device.destroy()');
   await until(`!document.querySelector('#problem').hidden`, 5);
   check(true, await text('#problem-title'));
+
+  // A graphics card that refuses the laboratory: the page has to say so.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `GPUDevice.prototype.createComputePipelineAsync = GPUDevice.prototype.createComputePipeline = () => { throw new Error('refused') }` });
+  await send('Page.navigate', { url });
+  await until(`!document.querySelector('#problem').hidden`, 10);
+  check(errors.length === 1 && errors.pop().includes('refused'), await text('#problem-title'));
 
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'gpu', { value: undefined })` });
   await send('Page.navigate', { url });
