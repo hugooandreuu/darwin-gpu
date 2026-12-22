@@ -78,9 +78,9 @@ const until = async (expression, seconds = 60) => {
 };
 const text = (s) => js(`document.querySelector(${JSON.stringify(s)}).textContent.trim()`);
 const click = (s) => js(`document.querySelector(${JSON.stringify(s)}).click()`);
-const shot = async (name) => {
+const shot = async (name, clip) => {
   await js('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))');
-  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full') });
+  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full'), clip });
   fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
@@ -224,15 +224,18 @@ async function page() {
   // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
   await click('#challenges [data-value=drone]');
   await click('#play');
-  const [cx, cy] = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.5, b.top + b.height * 0.5] })()`);
-  const still = async (name) => (await shot(name), fs.readFileSync(path.join(OUT, `${name}.png`)));
+  const world = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height, scale: 1 } })()`);
+  const [cx, cy] = [world.x + world.width / 2, world.y + world.height / 2];
+  // Only the world: the brain next to it may refresh once more after pausing.
+  const still = async (name) => (await shot(name, world), fs.readFileSync(path.join(OUT, `${name}.png`)));
   const views = [await still('ui-drone-front'), await still('ui-drone-front')];
   check(views[0].equals(views[1]), 'drone: paused, the picture stays still');
+  const shown = await text('#mind-title');
   await mouse('mousePressed', cx, cy);
   for (let k = 1; k <= 10; k++) await mouse('mouseMoved', cx + k * 15, cy + k * 4);
   await mouse('mouseReleased', cx + 150, cy + 40);
   views.push(await still('ui-drone-turned'));
-  check(!views[2].equals(views[1]), 'drone: dragging turns the camera');
+  check(!views[2].equals(views[1]) && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -400 });
   await sleep(300);
   views.push(await still('ui-drone-close'));

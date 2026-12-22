@@ -1,6 +1,6 @@
 // The world on screen: camera, pointer, touch and keyboard.
 import { $, choice, press } from './dom.js';
-import { orbit, project } from '../render/space.js';
+import { CLEAR, orbit, project } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
 const LOOK = 'look';
@@ -68,7 +68,7 @@ export class Stage {
   zoom(factor) {
     const { camera } = this.current();
     if (this.scene.space) {
-      if (camera.follow) camera.near = clamp(camera.near / factor, 2, 40);
+      if (camera.follow && !this.hurry) camera.near = clamp(camera.near / factor, 2, 40);
       else camera.far = clamp(camera.far / factor, 8, 60);
       return;
     }
@@ -188,8 +188,10 @@ export class Stage {
     const axes = orbit(view, box.width, box.height);
     let best = null, near = e ? REACH : Infinity;
     for (let i = 0; i < lab.sim.n; i++) {
-      const spot = project(axes, target, at(i));
-      const d = spot ? Math.hypot(spot[0] - pointer[0], spot[1] - pointer[1]) : Infinity;
+      const point = at(i);
+      const spot = project(axes, target, point);
+      const seen = spot && !(view.follow && i !== camera.picked && (spot[2] < axes.dist * CLEAR.camera || Math.hypot(...point.map((v, k) => v - target[k])) < CLEAR.followed));
+      const d = seen ? Math.hypot(spot[0] - pointer[0], spot[1] - pointer[1]) : Infinity;
       if (d < near) [best, near] = [i, d];
     }
     if (best === null) camera.follow = false;

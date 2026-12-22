@@ -1,5 +1,5 @@
 // The circuit from a camera that you can turn. While training, everybody flies the same rings.
-import { positions3D, spaceWGSL } from './space.js';
+import { CLEAR, positions3D, spaceWGSL } from './space.js';
 
 const TUBE = [40, 8]; // sides of a ring, around and across
 const TARGET = [0, 2.6, 0]; // the middle of the circuit
@@ -89,7 +89,7 @@ fn build(i:u32,v:u32,size:f32,colour:vec3f,close:f32)->Paint{
 @vertex fn crowd(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Paint{
   let depth=depth_of(state[i].pos); var size=max(0.13,2.2*depth/view.focal);
   // Nobody stands between the camera and the drone that it follows.
-  if(view.follow==1u&&(depth<view.dist*0.7||distance(state[i].pos,target_point())<0.5)){size=0.0;}
+  if(view.follow==1u&&(depth<view.dist*${CLEAR.camera}||distance(state[i].pos,target_point())<${CLEAR.followed})){size=0.0;}
   return build(i,v,size,mix(vec3f(1.0,0.42,0.10),vec3f(1.0,0.70,0.36),state[i].hue),f32(view.follow));
 }
 @vertex fn chosen(@builtin(vertex_index) v:u32)->Paint{

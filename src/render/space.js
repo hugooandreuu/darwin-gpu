@@ -14,12 +14,15 @@ export function orbit({ yaw, pitch, near, far, follow }, width, height) {
   };
 }
 
-/** Where a point falls, in pixels from the centre of the picture with y down, or null if it is behind the camera. */
+/** While following somebody, those this close to the camera (as a share of its distance) or to them are not drawn. */
+export const CLEAR = { camera: 0.7, followed: 0.5 };
+
+/** Where a point falls, in pixels from the centre of the picture with y down, and its depth, or null if it is behind the camera. */
 export function project({ right, up, ahead, dist, focal }, target, point) {
   const d = point.map((v, k) => v - target[k]);
   const dot = (axis) => axis[0] * d[0] + axis[1] * d[1] + axis[2] * d[2];
   const depth = dot(ahead) + dist;
-  return depth > 0.1 ? [(dot(right) * focal) / depth, (-dot(up) * focal) / depth] : null;
+  return depth > 0.1 ? [(dot(right) * focal) / depth, (-dot(up) * focal) / depth, depth] : null;
 }
 
 /** Position of everybody: a function from agent to [x, y, z]. */

@@ -4,6 +4,8 @@ Train your own tiny neural network by evolution, on your GPU, in the browser. No
 
 Preview: not published yet. Run it locally with `npm start`.
 
+![Thousands of drones that taught themselves to fly through a circuit of rings](docs/drone.png)
+
 You choose what the AI can sense, what it can do and what it gets rewarded for. Thousands of copies try, the best have children with small mutations, and the behaviour appears on its own. Then you test your AI against random ones and download it.
 
 ## Run it
