@@ -46,6 +46,7 @@ test('the generator repeats itself from the same seed', () => {
 
 test('state layout follows WGSL alignment', () => {
   assert.deepEqual(stateLayout([['pos', 'vec2f'], ['a', 'f32'], ['b', 'vec2f']]), { at: { pos: 0, a: 8, b: 16 }, stride: 24 });
+  assert.deepEqual(stateLayout([['pos', 'vec3f'], ['a', 'f32'], ['b', 'vec3f'], ['c', 'vec4f'], ['d', 'u32']]), { at: { pos: 0, a: 12, b: 16, c: 32, d: 48 }, stride: 64 });
 });
 
 for (const env of environments) {
@@ -55,7 +56,8 @@ for (const env of environments) {
       assert.equal(new Set(list.map((x) => x.id)).size, list.length);
       for (const x of list) assert.ok(x.label.en && x.label.es, `${x.id} needs both languages`);
     }
-    assert.deepEqual(env.state[0], ['pos', 'vec2f']);
+    assert.equal(env.state[0][0], 'pos');
+    assert.match(env.state[0][1], /^vec[23]f$/);
     const choice = { sensors: [env.sensors[0].id], actions: [env.actions[0].id], hidden: 4 };
     assert.equal(shapeFor(env, choice).inputs, env.sensors[0].size);
     assert.ok(sensorLayout(env).size >= env.sensors.length);

@@ -51,7 +51,8 @@ async function build(env, options = {}, weights = null) {
 function replace(env, lab, weights) {
   const old = sessions.get(env.id);
   if (weights) lab.startFrom(weights);
-  const next = { env, lab, renderer: new Renderer(device, lab.sim), camera: Stage.camera(env), loaded: weights, goal: null, scores: null, champion: null };
+  const renderer = new Renderer(device, lab.sim);
+  const next = { env, lab, renderer, camera: Stage.camera(env, renderer.scene), loaded: weights, goal: null, scores: null, champion: null };
   sessions.set(env.id, next);
   old?.renderer.destroy();
   old?.lab.destroy();
@@ -163,7 +164,10 @@ async function run() {
     try {
       await frame(now, Math.min(now - last, 100));
     } catch (error) {
-      if (!$('lab').hidden) throw error; // once the device is lost, errors are expected
+      // Losing the device breaks the read in progress, sometimes before the page hears about the loss.
+      const lost = await Promise.race([device.lost, new Promise((ok) => setTimeout(ok, 1000))]);
+      if (!lost) throw error;
+      return;
     }
     last = now;
   }

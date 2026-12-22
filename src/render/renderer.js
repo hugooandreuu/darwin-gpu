@@ -1,12 +1,16 @@
 // Draws a population straight from the simulation's own GPU buffers: nothing travels to the CPU.
 import { commonWGSL } from '../engine/codegen.js';
 import creatures from './creatures.js';
+import drone from './drone.js';
 import lander from './lander.js';
+import { orbit } from './space.js';
 
-export const scenes = { creatures, lander };
+export const scenes = { creatures, lander, drone };
+const SAMPLES = 4; // per pixel, in 3D scenes
 
 const viewWGSL = `
-struct View { size:vec2f, centre:vec2f, scale:f32, picked:u32, follow:u32, step:u32 };
+struct View { size:vec2f, centre:vec2f, scale:f32, picked:u32, follow:u32, step:u32,
+  right:vec3f, dist:f32, up:vec3f, focal:f32, ahead:vec3f }; // the second line, only in 3D scenes
 @group(0) @binding(0) var<uniform> view:View;
 @group(0) @binding(1) var<storage,read> state:array<S>;
 // Pixels, measured from the centre of the picture with y down, to clip space.
@@ -24,7 +28,7 @@ export class Renderer {
     const { env } = sim;
     Object.assign(this, { device, sim, scene: scenes[env.id] });
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.view = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.view = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     const buffers = [this.view, sim.buffers.state, ...env.buffers.map((b) => sim.envBuffers[b.name])];
     const layout = device.createBindGroupLayout({
@@ -44,33 +48,70 @@ export class Renderer {
         this.scene.wgsl,
       ].join('\n'),
     });
-    this.layers = this.scene.layers.map(({ vertex, fragment, everybody }) => ({
-      instances: everybody ? sim.n : 1,
+    const { space } = this.scene;
+    this.layers = this.scene.layers.map(({ vertex, fragment, everybody, instances = 1, vertices, solid = false }) => ({
+      vertices: vertices ?? 4,
+      instances: everybody ? sim.n : instances,
       pipeline: device.createRenderPipeline({
         layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
         vertex: { module, entryPoint: vertex },
         fragment: { module, entryPoint: fragment, targets: [{ format: this.format, blend }] },
-        primitive: { topology: 'triangle-strip' },
+        primitive: { topology: vertices ? 'triangle-list' : 'triangle-strip' },
+        ...(space && {
+          multisample: { count: SAMPLES },
+          depthStencil: { format: 'depth32float', depthWriteEnabled: solid, depthCompare: solid ? 'greater' : 'always' },
+        }),
       }),
     }));
+    this.targets = new Map(); // canvas context → the textures that a 3D scene needs to draw on it
   }
 
-  /** @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit */
-  draw(context, { x, y, scale, picked, follow }) {
+  /** Where to draw on this canvas. 3D scenes have depth and smooth edges. */
+  #attachments(context) {
+    const screen = context.getCurrentTexture();
+    const ends = { loadOp: 'clear', storeOp: 'store' };
+    if (!this.scene.space) return { colorAttachments: [{ view: screen.createView(), ...ends }] };
+    let target = this.targets.get(context);
+    if (target?.colour.width !== screen.width || target.colour.height !== screen.height) {
+      this.#release(target);
+      const texture = (format) => this.device.createTexture({ size: [screen.width, screen.height], format, sampleCount: SAMPLES, usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      target = { colour: texture(this.format), depth: texture('depth32float') };
+      this.targets.set(context, target);
+    }
+    return {
+      colorAttachments: [{ view: target.colour.createView(), resolveTarget: screen.createView(), ...ends, storeOp: 'discard' }],
+      depthStencilAttachment: { view: target.depth.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'discard' },
+    };
+  }
+
+  #release(target) {
+    target?.colour.destroy();
+    target?.depth.destroy();
+  }
+
+  /**
+   * @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit.
+   * In 3D scenes, the one described in space.js.
+   */
+  draw(context, camera) {
     const { width, height } = context.canvas;
-    const data = new ArrayBuffer(32);
-    new Float32Array(data).set([width, height, x, y, scale]);
+    const { x = 0, y = 0, scale = 1, picked, follow } = camera;
+    const data = new ArrayBuffer(80);
+    const floats = new Float32Array(data);
+    floats.set([width, height, x, y, scale]);
     new Uint32Array(data).set([picked, +follow, this.sim.step], 5);
+    if (this.scene.space) {
+      const { right, dist, up, focal, ahead } = orbit(camera, width, height);
+      floats.set([...right, dist, ...up, focal, ...ahead], 8);
+    }
     this.device.queue.writeBuffer(this.view, 0, data);
 
     const encoder = this.device.createCommandEncoder();
-    const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }],
-    });
+    const pass = encoder.beginRenderPass(this.#attachments(context));
     pass.setBindGroup(0, this.group);
-    for (const { pipeline, instances } of this.layers) {
+    for (const { pipeline, vertices, instances } of this.layers) {
       pass.setPipeline(pipeline);
-      pass.draw(4, instances);
+      pass.draw(vertices, instances);
     }
     pass.end();
     this.device.queue.submit([encoder.finish()]);
@@ -78,5 +119,6 @@ export class Renderer {
 
   destroy() {
     this.view.destroy();
+    for (const target of this.targets.values()) this.#release(target);
   }
 }

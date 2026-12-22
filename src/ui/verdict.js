@@ -15,7 +15,7 @@ export function verdict({ champion, random, without }, margin = 0) {
   return {
     level,
     // "Times more" only means something when chance scores something too.
-    times: level === 'better' && random > 0.05 && champion / random >= 1.5 ? champion / random : null,
+    times: level === 'better' && random > margin / 2 && champion / random >= 1.5 ? champion / random : null,
     needs: worst && champion - worst[1] > Math.max(champion * GAP, margin / 2) ? worst[0] : null,
     hinders: best && best[1] > champion * (1 + GAP) + 0.01 ? best[0] : null,
   };

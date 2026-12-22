@@ -1,5 +1,6 @@
-// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs
-// Leaves screenshots and downloads in test/gpu/out. CHROME=/path/to/chrome to choose the browser.
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page]
+// Without a part it runs all of them at once, each in its own Chrome.
+// Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -7,7 +8,21 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
 
-const OUT = fileURLToPath(new URL('./gpu/out/', import.meta.url));
+const CHALLENGES = ['creatures', 'lander', 'drone'];
+const PARTS = [...CHALLENGES, 'page'];
+const part = process.argv[2];
+if (!part) {
+  const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
+    const run = spawn(process.execPath, [fileURLToPath(import.meta.url), name]);
+    let said = '';
+    for (const stream of [run.stdout, run.stderr]) stream.on('data', (d) => (said += d));
+    run.on('close', (code) => { console.log(`── ${name}\n${said}`); ok(code); });
+  })));
+  process.exit(codes.some((code) => code !== 0) ? 1 : 0);
+}
+if (!PARTS.includes(part)) throw new Error(`Unknown part: ${part}. Choose one of ${PARTS.join(', ')}`);
+
+const OUT = fileURLToPath(new URL(`./gpu/out/${part}/`, import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 const chrome = [
   process.env.CHROME,
@@ -63,9 +78,9 @@ const until = async (expression, seconds = 60) => {
 };
 const text = (s) => js(`document.querySelector(${JSON.stringify(s)}).textContent.trim()`);
 const click = (s) => js(`document.querySelector(${JSON.stringify(s)}).click()`);
-const shot = async (name) => {
+const shot = async (name, clip) => {
   await js('new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)))');
-  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full') });
+  const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full'), clip });
   fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
@@ -94,86 +109,109 @@ const loadFile = async (file) => {
 };
 const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
 
-try {
-  for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(`${domain}.enable`);
-  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: OUT });
-  clearDownloads();
-  await size(1440, 900);
+const choose = async (env) => {
+  await click(`#challenges [data-value=${env}]`);
+  await until(`document.querySelector('#challenges [data-value=${env}]').getAttribute('aria-pressed') === 'true'`);
+};
+const train = async () => {
+  await click('#train');
+  await until(`/^(Entrenar|Train)/.test(document.querySelector('#train').textContent)`);
+};
+
+/** Trains, tests, watches, records, saves and loads one challenge, and looks at it on a phone. */
+async function challenge(env) {
+  await choose(env);
+  const t0 = Date.now();
+  await train();
+  console.log(`     ${env}: ${((Date.now() - t0) / 1000).toFixed(1)} s. ${await text('#status')}`);
+  if (env === 'lander') {
+    await train();
+    console.log(`     ${await text('#status')}`);
+  }
+
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  console.log(`     ${await text('.verdict')}`);
+  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: learns, and the exam says so`);
+  await sleep(2500);
+  await shot(`ui-${env}`);
+
+  for (const kind of ['json', 'onnx']) {
+    await click(`#save-${kind}`);
+    check(fs.statSync(await downloaded(`.${kind}`)).size > 500, `${env}: ${kind} downloaded`);
+  }
+
+  // Tap the world, off centre. In 3D a tap on nothing picks nobody, so look for a drone.
+  const box = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left, b.top, b.width, b.height] })()`);
+  const spots = env === 'drone' ? Array.from({ length: 60 }, (_, k) => [0.15 + 0.07 * (k % 10), 0.2 + 0.12 * Math.floor(k / 10)]) : [[0.55, 0.5]];
+  for (const [u, v] of spots) {
+    await mouse('mousePressed', box[0] + u * box[2], box[1] + v * box[3]);
+    await mouse('mouseReleased', box[0] + u * box[2], box[1] + v * box[3]);
+    await sleep(150);
+    if (await js(`/nº/.test(document.querySelector('#mind-title').textContent)`)) break;
+  }
+  await until(`/nº/.test(document.querySelector('#mind-title').textContent)`, 5);
+  const before = await js(`document.querySelector('#brain').innerHTML`);
+  await sleep(600);
+  check(before !== (await js(`document.querySelector('#brain').innerHTML`)), `${env}: ${await text('#mind-title')}, live`);
+  await shot(`ui-${env}-picked`);
+
+  await click('#record');
+  await sleep(4000);
+  await click('#record');
+  const video = await downloaded(`${env}.mp4`).catch(() => downloaded('.webm'));
+  await sleep(500);
+  const info = await js(`(async () => {
+    const v = document.createElement('video');
+    v.muted = true;
+    v.src = 'test/gpu/out/${part}/${path.basename(video)}';
+    await v.play();
+    await new Promise((ok) => setTimeout(ok, 1500));
+    v.style = 'position: fixed; inset: 0; height: 100vh; z-index: 9';
+    document.body.append(v);
+    return { width: v.videoWidth, height: v.videoHeight, played: v.currentTime };
+  })()`);
+  check(info.width === 1080 && info.height === 1920 && info.played > 0.5, `${env}: ${path.basename(video)} plays (${JSON.stringify(info)})`);
+
+  await shot(`ui-video-${env}`);
+  await js(`document.querySelector('video').remove()`);
+
+  await loadFile(await downloaded('.json'));
+  check((await text('#file-message')).startsWith('Cargado'), `${env}: ${await text('#file-message')}`);
+  fs.writeFileSync(path.join(OUT, 'broken.json'), '{"format":"<img src=x onerror=alert(1)>"}');
+  await loadFile(path.join(OUT, 'broken.json'));
+  check((await text('#file-message')).startsWith('Ese archivo no'), `${env}: broken file refused`);
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
+  check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
+  fs.rmSync(await downloaded('.json'));
+  fs.rmSync(await downloaded('.onnx'));
+
+  await size(390, 844, true);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await open();
-  await sleep(1500);
-  await shot('ui-start');
+  await choose(env);
+  await train();
+  if (env === 'lander') await train();
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  await sleep(2000);
+  await shot(`ui-mobile-${env}`);
+  await shot(`ui-mobile-${env}-full`);
+  check(await js('document.documentElement.scrollWidth <= innerWidth'), `${env}: nothing overflows on a phone`);
+}
 
-  for (const env of ['creatures', 'lander']) {
-    await click(`#challenges [data-value=${env}]`);
-    await until(`document.querySelector('#challenges [data-value=${env}]').getAttribute('aria-pressed') === 'true'`);
-    const t0 = Date.now();
-    await click('#train');
-    await until(`document.querySelector('#train').textContent.startsWith('Entrenar')`);
-    console.log(`     ${env}: ${((Date.now() - t0) / 1000).toFixed(1)} s. ${await text('#status')}`);
-    if (env === 'lander') {
-      await click('#train');
-      await until(`document.querySelector('#train').textContent.startsWith('Entrenar')`);
-      console.log(`     ${await text('#status')}`);
-    }
-
-    await click('#test');
-    await until(`document.querySelector('.verdict')`);
-    console.log(`     ${await text('.verdict')}`);
-    check(await js(`!!document.querySelector('.verdict.better')`), `${env}: learns, and the exam says so`);
-    await sleep(2500);
-    await shot(`ui-${env}`);
-
-    for (const kind of ['json', 'onnx']) {
-      await click(`#save-${kind}`);
-      check(fs.statSync(await downloaded(`.${kind}`)).size > 500, `${env}: ${kind} downloaded`);
-    }
-
-    // Tap the world, off centre.
-    const box = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.55, b.top + b.height * 0.5] })()`);
-    await mouse('mousePressed', ...box);
-    await mouse('mouseReleased', ...box);
-    await until(`/nº/.test(document.querySelector('#mind-title').textContent)`, 5);
-    const before = await js(`document.querySelector('#brain').innerHTML`);
-    await sleep(600);
-    check(before !== (await js(`document.querySelector('#brain').innerHTML`)), `${env}: ${await text('#mind-title')}, live`);
-    await shot(`ui-${env}-picked`);
-
-    await click('#record');
-    await sleep(4000);
-    await click('#record');
-    const video = await downloaded(env === 'lander' ? 'lander.mp4' : 'creatures.mp4').catch(() => downloaded('.webm'));
-    await sleep(500);
-    const info = await js(`(async () => {
-      const v = document.createElement('video');
-      v.muted = true;
-      v.src = 'test/gpu/out/${path.basename(video)}';
-      await v.play();
-      await new Promise((ok) => setTimeout(ok, 1500));
-      v.style = 'position: fixed; inset: 0; height: 100vh; z-index: 9';
-      document.body.append(v);
-      return { width: v.videoWidth, height: v.videoHeight, played: v.currentTime };
-    })()`);
-    check(info.width === 1080 && info.height === 1920 && info.played > 0.5, `${env}: ${path.basename(video)} plays (${JSON.stringify(info)})`);
-
-    await shot(`ui-video-${env}`);
-    await js(`document.querySelector('video').remove()`);
-
-    await loadFile(await downloaded('.json'));
-    check((await text('#file-message')).startsWith('Cargado'), `${env}: ${await text('#file-message')}`);
-    fs.writeFileSync(path.join(OUT, 'broken.json'), '{"format":"<img src=x onerror=alert(1)>"}');
-    await loadFile(path.join(OUT, 'broken.json'));
-    check((await text('#file-message')).startsWith('Ese archivo no'), `${env}: broken file refused`);
-    await click('#test');
-    await until(`document.querySelector('.verdict')`);
-    check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
-    check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
-    fs.rmSync(await downloaded('.json'));
-    fs.rmSync(await downloaded('.onnx'));
+/** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
+async function page() {
+  for (const env of CHALLENGES) {
+    await choose(env);
+    await train();
   }
 
   // Changing challenge in the middle of an export must not mix their brains.
-  for (const env of ['creatures', 'lander']) {
-    const other = env === 'lander' ? 'creatures' : 'lander';
+  for (const env of CHALLENGES) {
+    const other = CHALLENGES[(CHALLENGES.indexOf(env) + 1) % CHALLENGES.length];
     await click(`#challenges [data-value=${env}]`);
     await js(`document.querySelector('#save-json').click(); document.querySelector('#challenges [data-value=${other}]').click()`);
     const file = await downloaded('.json');
@@ -182,6 +220,27 @@ try {
     check(brain.env === env && brain.weights.length === (brain.shape.inputs + 1) * brain.shape.hidden + (brain.shape.hidden + 1) * brain.shape.outputs, `${env}: exported whole while switching`);
     fs.rmSync(file);
   }
+
+  // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
+  await click('#challenges [data-value=drone]');
+  await click('#play');
+  const world = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return { x: b.left, y: b.top, width: b.width, height: b.height, scale: 1 } })()`);
+  const [cx, cy] = [world.x + world.width / 2, world.y + world.height / 2];
+  // Only the world: the brain next to it may refresh once more after pausing.
+  const still = async (name) => (await shot(name, world), fs.readFileSync(path.join(OUT, `${name}.png`)));
+  const views = [await still('ui-drone-front'), await still('ui-drone-front')];
+  check(views[0].equals(views[1]), 'drone: paused, the picture stays still');
+  const shown = await text('#mind-title');
+  await mouse('mousePressed', cx, cy);
+  for (let k = 1; k <= 10; k++) await mouse('mouseMoved', cx + k * 15, cy + k * 4);
+  await mouse('mouseReleased', cx + 150, cy + 40);
+  views.push(await still('ui-drone-turned'));
+  check(!views[2].equals(views[1]) && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -400 });
+  await sleep(300);
+  views.push(await still('ui-drone-close'));
+  check(!views[3].equals(views[2]), 'drone: the wheel moves it closer');
+  await click('#play');
   await click('#challenges [data-value=lander]');
 
   // Changing the brain asks first once there is something to lose.
@@ -215,24 +274,6 @@ try {
   check((await text('#play')) === 'Resume' && (await js('document.documentElement.lang')) === 'en', 'English');
   await shot('ui-english');
 
-  await size(390, 844, true);
-  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
-  await open();
-  for (const env of ['creatures', 'lander']) {
-    await click(`#challenges [data-value=${env}]`);
-    await until(`document.querySelector('#challenges [data-value=${env}]').getAttribute('aria-pressed') === 'true'`);
-    for (let k = 0; k < (env === 'lander' ? 2 : 1); k++) {
-      await click('#train');
-      await until(`/^(Entrenar|Train)/.test(document.querySelector('#train').textContent)`);
-    }
-    await click('#test');
-    await until(`document.querySelector('.verdict')`);
-    await sleep(2000);
-    await shot(`ui-mobile-${env}`);
-    await shot(`ui-mobile-${env}-full`);
-  }
-  check(await js('document.documentElement.scrollWidth <= innerWidth'), 'nothing overflows on a phone');
-
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await open();
   check(/^(Seguir|Resume)$/.test(await text('#play')), 'reduced motion starts paused');
@@ -251,6 +292,18 @@ try {
   await until(`!document.querySelector('#problem').hidden`);
   await shot('ui-no-webgpu');
   check(true, await text('#problem-title'));
+}
+
+try {
+  for (const domain of ['Page', 'Runtime', 'Log', 'DOM']) await send(`${domain}.enable`);
+  await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: OUT });
+  clearDownloads();
+  await size(1440, 900);
+  await open();
+  await sleep(1500);
+  await shot('ui-start');
+
+  await (part === 'page' ? page() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
   console.log(error.stack, errors.join('\n'));

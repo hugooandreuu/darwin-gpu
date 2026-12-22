@@ -22,6 +22,7 @@ test('a tiny advantage is not called learning', () => {
 test('"times more" is not claimed when chance scores nothing', () => {
   const v = verdict({ champion: 0.8, random: 0, without: { a: 0.8 } });
   assert.deepEqual([v.level, v.times, v.needs], ['better', null, null]);
+  assert.equal(verdict({ champion: 18.9, random: 0.06, without: { a: 1 } }, 2).times, null, 'nor when it scores next to nothing');
 });
 
 const shape = { inputs: 2, hidden: 4, outputs: 1 };

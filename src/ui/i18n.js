@@ -11,6 +11,10 @@ const texts = {
     es: 'Mundo en directo. Con el teclado: las flechas cambian de IA, espacio pausa.',
     en: 'Live world. Keyboard: arrows change to another AI, space pauses.',
   },
+  canvasSpace: {
+    es: 'Mundo en directo, en 3D. Con el teclado: las flechas giran la vista, + − la acercan o alejan, Intro sigue a una IA o vuelve a la vista general, espacio pausa.',
+    en: 'Live world, in 3D. Keyboard: arrows turn the view, + − bring it closer or further, Enter follows an AI or goes back to the whole view, space pauses.',
+  },
   intro: {
     es: '{n} cerebros empiezan sin saber nada. Los mejores tienen crías casi iguales a ellos, y así generación tras generación.',
     en: '{n} brains start out knowing nothing. The best ones have offspring almost like them, generation after generation.',

@@ -1,7 +1,7 @@
 // Turns an environment plus the user's choices into one compute shader.
 import { offsets } from './net.js';
 
-const SIZES = { f32: 4, u32: 4, vec2f: 8 };
+const TYPES = { f32: [4, 4], u32: [4, 4], vec2f: [8, 8], vec3f: [12, 16], vec4f: [16, 16] }; // [size, alignment] in bytes
 
 /** Byte layout of the per-agent state, following WGSL alignment rules. */
 export function stateLayout(fields) {
@@ -9,10 +9,10 @@ export function stateLayout(fields) {
   let align = 4;
   const at = {};
   for (const [name, type] of fields) {
-    const size = SIZES[type];
-    if (!size) throw new Error(`Unsupported state type: ${type}`);
-    offset = Math.ceil(offset / size) * size;
-    align = Math.max(align, size);
+    if (!TYPES[type]) throw new Error(`Unsupported state type: ${type}`);
+    const [size, own] = TYPES[type];
+    offset = Math.ceil(offset / own) * own;
+    align = Math.max(align, own);
     at[name] = offset;
     offset += size;
   }
