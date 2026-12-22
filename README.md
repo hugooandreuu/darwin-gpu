@@ -62,6 +62,7 @@ action = ort.InferenceSession("brain.onnx").run(["action"], {"observation": x})[
 ```
 npm test             # selection, networks, files and the contract of each challenge
 npm run test:gpu     # trains and tests both challenges in Chrome, on the real GPU
+node test/ui.mjs     # uses the page like a person would, in Chrome
 node test/onnx.mjs   # compares the export with onnxruntime (needs Python)
 ```
 
@@ -69,4 +70,4 @@ node test/onnx.mjs   # compares the export with onnxruntime (needs Python)
 
 - Small networks without memory: they react to what they sense now.
 - Evolution works well for problems this size. For large networks, gradient methods are the right tool.
-- Not tried on phones yet.
+- On phones it has only been tried in an emulator.
