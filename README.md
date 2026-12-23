@@ -2,7 +2,7 @@
 
 Train your own tiny neural network by evolution, on your GPU, in the browser. Nothing to install.
 
-Preview: not published yet. Run it locally with `npm start`.
+**Try it: [darwin-gpu.pages.dev](https://darwin-gpu.pages.dev)** (a first test version; it needs a browser with WebGPU)
 
 ![Thousands of drones that taught themselves to fly through a circuit of rings](docs/drone.png)
 
