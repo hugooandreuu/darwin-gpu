@@ -96,6 +96,7 @@ const texts = {
 
   exam: { es: 'El examen', en: 'The exam' },
   examNote: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar y contra la mejor de la primera generación. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains and against the best of the first generation. Then each sense is blocked in turn.' },
+  examNoteLoaded: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains. Then each sense is blocked in turn.' },
   test: { es: 'Probar mi IA', en: 'Test my AI' },
   testing: { es: 'Probando…', en: 'Testing…' },
   trainFirst: { es: 'Entrena una generación y podrás examinar a la mejor IA.', en: 'Train one generation and you can test the best AI.' },

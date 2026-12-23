@@ -51,6 +51,7 @@ export class Lab {
     this.random = rng(this.options.seed);
     this.sim.setWeights(this.randomBrains(this.sim.n, this.options.seed));
     this.#begin();
+    this.untaught = true;
   }
 
   /** Back to generation zero, with everybody descending from the given brain. */
@@ -67,7 +68,8 @@ export class Lab {
     this.generation = 0;
     this.history = [];
     this.top = null;
-    this.founders = null;
+    this.untaught = false; // true if the first generation is made of random brains
+    this.founders = null; // what each of them collected
     this.sim.reset({ seed: this.options.seed });
   }
 
@@ -107,7 +109,7 @@ export class Lab {
     // Elites sit untouched in the first slots, best first.
     this.top = Math.max(1, Math.round(sim.n * o.elite));
     this.generation++;
-    if (this.generation === 1) this.founders = this.#best(); // not evolved yet: what choosing alone can get
+    if (this.generation === 1 && this.untaught) this.founders = totals;
     // Everybody starts afresh: a brain must not inherit the luck of whoever had its slot.
     // The world stays, with its food and whatever the user has painted.
     sim.reset({ seed: o.seed + this.generation, keepWorld: true });
@@ -135,24 +137,33 @@ export class Lab {
     return sim.readTotals();
   }
 
-  /** The brains that did best in the last generation, one after another. */
-  async #best() {
-    return new Float32Array(await this.sim.read(this.sim.weights, 0, Math.min(FINALISTS, this.top) * this.sim.W * 4));
+  /** The best brain found so far. */
+  async champion(rewards = { ...this.rewards }) {
+    if (!this.top) throw new Error('Finish at least one generation first');
+    const { sim, top } = this;
+    return this.#choose(new Float32Array(await sim.read(sim.weights, 0, Math.min(FINALISTS, top) * sim.W * 4)), rewards);
   }
 
-  /** The best brain found so far. */
-  champion() {
-    if (!this.top) throw new Error('Finish at least one generation first');
-    return this.#choose(this.#best(), { ...this.rewards });
+  /**
+   * The best brain of the first generation, for the same rewards: what choosing gets without evolving.
+   * Those brains come back from their seed, and what they collected does not depend on the rewards of that moment.
+   */
+  #bestOfFirst(rewards) {
+    const { sim, top, founders, options: o } = this;
+    const { W } = sim;
+    const brains = this.randomBrains(sim.n, o.seed);
+    const order = rank(fitness(founders, this.terms, rewards)).subarray(0, Math.min(FINALISTS, top));
+    const finalists = new Float32Array(order.length * W);
+    order.forEach((who, i) => finalists.set(brains.subarray(who * W, (who + 1) * W), i * W));
+    return this.#choose(finalists, rewards);
   }
 
   /**
    * The best of a few finalists. One good score can be luck, or come from living
    * off the others, so each one plays again in a new world full of its own copies.
    */
-  async #choose(finalists, rewards) {
+  async #choose(brains, rewards) {
     const { W, n } = this.sim;
-    const brains = await finalists;
     const k = brains.length / W;
     const score = new Float32Array(k);
     for (let i = 0; i < k; i++) {
@@ -166,13 +177,14 @@ export class Lab {
   /**
    * Scores a brain in worlds never used for training, against random ones and against the best of the
    * first generation, chosen like the champion: beating chance may take no learning, only thousands to choose from.
-   * `without` lists sensors to switch off, to see how much the brain relies on them.
+   * `without` lists sensors to switch off, to see how much the brain relies on them. `rewards` are the ones
+   * the brain was chosen with.
    * @returns {{champion:number, random:number, first:number|null, without:Object<string,number>}} in the
-   *   environment's metric. `first` is null before the first generation ends.
+   *   environment's metric. `first` is null before the first generation ends, or if it
+   *   already descended from a given brain.
    */
-  async evaluate(brain, { worlds = 3, without = [] } = {}) {
+  async evaluate(brain, { worlds = 3, without = [], rewards = { ...this.rewards } } = {}) {
     const { founders } = this;
-    const rewards = { ...this.rewards };
     const run = async (weights, mask) => {
       let total = 0;
       for (let w = 0; w < worlds; w++)
@@ -182,7 +194,7 @@ export class Lab {
     const out = {
       champion: await run(brain),
       random: await run(this.randomBrains(this.sim.n, EVAL_SEED)),
-      first: founders && (await run(await this.#choose(founders, rewards))),
+      first: founders && (await run(await this.#bestOfFirst(rewards))),
       without: {},
     };
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));

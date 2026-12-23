@@ -49,6 +49,18 @@ try {
       check(e.champion > e.first, `${env.id}, seed ${seed}: evolving adds nothing to choosing among random brains`);
       check(e.champion - Math.min(...Object.values(e.without)) >= margin, `${env.id}, seed ${seed}: blocking its senses changes nothing`);
 
+      // Moving the rewards during the first generation must not make its best one look worse.
+      if (!env.world) {
+        const moved = await Lab.create(device, env, { seed });
+        const usual = { ...moved.rewards };
+        const none = Object.fromEntries(Object.keys(usual).map((k) => [k, 0]));
+        Object.assign(moved.rewards, none);
+        await moved.tick(1e9);
+        const { first } = await moved.evaluate(brain, { rewards: usual });
+        check(first === e.first, `${env.id}, seed ${seed}: the best of the first generation depends on old rewards`);
+        moved.destroy();
+      }
+
       // The exam must not repeat a start used for training or choosing: the phase goes in the top two bits of its seed.
       const { at, stride } = lab.sim.layout;
       if ('course' in at) {
@@ -88,6 +100,7 @@ try {
       if (env.paint) lab.paint(100, 100, 8, 3);
       await lab.tick(1e9);
       check(lab.generation === 1, `${env.id}: stuck after a restart`);
+      check((await lab.evaluate(brain)).first === null, `${env.id}: children of a given brain pass for random ones`);
       lab.destroy();
     }
   }

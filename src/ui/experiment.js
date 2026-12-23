@@ -61,7 +61,8 @@ export function showExperiment(session, onBuild, onReward) {
 function slider({ id, label, min, max }, rewards, onReward) {
   const at = (v) => `${((v - min) / (max - min)) * 100}%`;
   const value = el('output');
-  const input = el('input', { type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => (set(+input.value), onReward()) });
+  // The label would name the <output>, which comes first, and leave the slider without a name.
+  const input = el('input', { 'aria-label': pick(label), type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => (set(+input.value), onReward()) });
   const set = (v) => {
     rewards[id] = v;
     const word = t(v > 0 ? 'prize' : v < 0 ? 'penalty' : 'ignored');

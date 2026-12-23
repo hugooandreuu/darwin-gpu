@@ -18,19 +18,19 @@ It needs a browser with WebGPU. There are no dependencies and no build step; Nod
 
 ## Results
 
-Three runs per challenge with the default settings, 60 generations, 8,192 agents. Each champion is tested in worlds that were not used to train or choose it.
+Six runs per challenge (seeds 1 to 6) with the default settings, 60 generations, 8,192 agents. Each champion is tested in worlds that were not used to train or choose it.
 
 | Challenge | Champion | Best of the first generation | Random brains | Same champion with one sense blocked |
 |---|---|---|---|---|
-| Creatures: meals each | 65–69 | 64–65 | 17 | 21–27 (smell of food) |
-| Rocket: good landings | 95–98% | 0–5% | 0% | 0% (velocity) |
-| Racing drone, in 3D: rings in a row | 4.5–7.8 | 0 | 0 | 0–0.1 (view of the next ring) |
+| Creatures: meals each | 65–73 | 60–65 | 17 | 21–27 (smell of food) |
+| Rocket: good landings | 94–98% | 0–7% | 0% | 0% (velocity) |
+| Racing drone, in 3D: rings in a row | 4.5–9.7 | 0 | 0 | 0–0.2 (view of the next ring) |
 
-The best of the first generation is a random brain nobody has evolved, chosen among 8,192 in the same way as the champion. The rocket and the drone do learn: no random brain comes close. The creatures hardly do: some random brains are already good at eating, and evolving them adds 1 to 5 meals. Most of the distance to 17 comes from choosing well.
+The best of the first generation is a random brain nobody has evolved, chosen among 8,192 in the same way and with the same rewards as the champion. The rocket and the drone do learn: no random brain comes close. The creatures learn little: some random brains are already good at eating, and evolving them adds between 1 and 11 meals. Most of the distance to 17 comes from choosing well. The page says "has learned" from 5 meals on, so with creatures it depends on the run.
 
 Blocking a sense means feeding it zeros, which the network may never have met in training. So the last column shows that the champion depends on that sense, not how well one trained without it would do. It is one example per challenge: the rocket and the drone also fall close to zero without some of the others.
 
-`npm run test:gpu` repeats all of this. Without drawing anything, those 60 generations take about 3 seconds for the creatures, 2 for the drone and 1 for the rocket on a laptop RTX 5070. The page goes slower on purpose, so you can watch the curve grow.
+`npm run test:gpu` repeats the first three runs, and `npm run test:gpu -- "seed=4"` any other. Without drawing anything, those 60 generations take about 3 seconds for the creatures, 2 for the drone and 1 for the rocket on a laptop RTX 5070. The page goes slower on purpose, so you can watch the curve grow.
 
 On the same machine, the rocket and drone runs are repeatable from their seed. The creatures are not exactly: when two reach the same food, the GPU decides who eats it.
 
@@ -46,7 +46,7 @@ Every agent has a network with one hidden layer (110 to 244 weights by default).
 2. The CPU ranks them. The best 1% survive untouched and the best 10% have children.
 3. The GPU copies and mutates the brains, and everybody starts again from a new place.
 
-A good score can be luck, or come from living off the others. So the champion is chosen among 16 finalists, each one in a new world full of its own copies, and the final test uses other worlds again. The best of the first generation goes through the same choice and the same test, and only an AI that beats it clearly is said to have learned. Switching off one sense at a time shows which ones it really uses.
+A good score can be luck, or come from living off the others. So the champion is chosen among 16 finalists, each one in a new world full of its own copies, and the final test uses other worlds again. The best of the first generation goes through the same choice and the same test, and only an AI that beats it clearly is said to have learned. If you start from a brain you loaded, there is no such comparison: its first generation is already evolved. Switching off one sense at a time shows which ones it really uses.
 
 | Folder | What it does |
 |---|---|

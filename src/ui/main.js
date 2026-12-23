@@ -126,10 +126,12 @@ async function look(now) {
   const key = () => `${camera.picked} ${lab.sim.step} ${lab.sim.live}`;
   if (now - seenTime < 90 || seenAt === key()) return;
   seenTime = now;
+  const asking = key();
   const seen = await lab.inspect(camera.picked);
-  if (session.lab !== lab) return; // the challenge may have changed while the GPU answered
+  // The challenge or the agent may have changed while the GPU answered.
+  if (session.lab !== lab || asking !== key()) return;
   brainView.update(seen);
-  seenAt = key();
+  seenAt = asking;
 }
 
 async function frame(now, elapsed) {
@@ -213,7 +215,7 @@ function showProgress() {
   $('test').setAttribute('aria-disabled', testing); // not `disabled`, which would lose the keyboard focus
   $('test').textContent = t(testing ? 'testing' : 'test');
   const old = scores && scores.version !== versionOf(session);
-  $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t('examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
+  $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t(loaded ? 'examNoteLoaded' : 'examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
   if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
   showChart();
 }
@@ -279,9 +281,10 @@ async function test() {
     await betweenFrames(async () => {
       const tested = sessions.get(env.id); // by now it may be a new one
       const { lab } = tested;
+      const rewards = { ...lab.rewards };
       const about = { generation: lab.generation, version: versionOf(tested) }; // the rewards may move meanwhile
       const brain = await champion(tested);
-      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), ...about };
+      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors, rewards })), ...about };
     });
   } finally {
     testing = false;

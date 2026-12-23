@@ -249,6 +249,24 @@ async function page() {
   }
   check(!errors.length, 'switching while it runs draws the right brain');
 
+  // Moving a reward during the exam must not spoil the comparison with the first generation.
+  await choose('creatures');
+  const eat = (v) => js(`(() => { const s = document.querySelector('#rewards input[name=food]'); s.value = ${v}; s.dispatchEvent(new Event('input')); })()`);
+  await eat(0.9); // so that it has to choose its best one again
+  await click('#test');
+  await js('new Promise((ok) => { let k = 5; const next = () => (k-- ? requestAnimationFrame(next) : ok()); next(); })'); // it has begun
+  await eat(0);
+  await until(`document.querySelector('.verdict')`);
+  await eat(0.9);
+  const first = () => js(`parseFloat([...document.querySelectorAll('#result .random td:last-child')].at(-1).textContent.replace(',', '.'))`);
+  const moved = await first();
+  await js(`document.querySelector('.verdict').remove()`);
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  const calm = await first();
+  // In a shared world the same brain does not score exactly the same twice.
+  check(Math.abs(moved - calm) < 3, `a reward moved during the exam spoils nothing (best of the first ${moved}, and ${calm} without moving it)`);
+
   // An exam belongs to the rewards it was made with.
   await choose('lander');
   await click('#play');
@@ -267,7 +285,31 @@ async function page() {
     await sleep(200);
   }
   check(/nº/.test(await text('#mind-title')) && (await bar()) === at, 'looking at others while paused moves nothing');
+  const key = async (name) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: name === 'ArrowRight' ? 39 : 37 });
+  };
+  // Choosing another one while the GPU still answers about the last: with a slow answer, it always happens.
+  await js(`(() => {
+    const map = (window.quickMap = GPUBuffer.prototype.mapAsync);
+    GPUBuffer.prototype.mapAsync = async function (...a) { await map.apply(this, a); await new Promise((ok) => setTimeout(ok, 200)); };
+  })()`);
+  await key('ArrowRight');
+  await sleep(150);
+  await key('ArrowRight');
+  await sleep(1500);
+  const drawing = () => js(`document.querySelector('#brain').innerHTML`);
+  const [who, drawn] = [await text('#mind-title'), await drawing()];
+  await js('GPUBuffer.prototype.mapAsync = window.quickMap');
+  await key('ArrowLeft');
+  await sleep(500);
+  await key('ArrowRight');
+  await sleep(500);
+  check((await text('#mind-title')) === who && (await drawing()) === drawn, 'paused, the brain drawn is the one named');
   await click('#play');
+
+  const { nodes } = await send('Accessibility.getFullAXTree');
+  const sliders = nodes.filter((n) => n.role?.value === 'slider');
+  check(sliders.length > 0 && sliders.every((n) => n.name?.value), 'every slider has a name for screen readers');
 
   // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
   await click('#challenges [data-value=drone]');
