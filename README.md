@@ -18,11 +18,11 @@ It needs a browser with WebGPU. There are no dependencies and no build step; Nod
 
 ## Results
 
-Six runs per challenge (seeds 1 to 6) with the default settings, 60 generations, 8,192 agents. Each champion is tested in worlds that were not used to train or choose it.
+What we saw in six runs per challenge (seeds 1 to 6) with the default settings, 60 generations, 8,192 agents. The creatures never repeat exactly, so theirs were run several times. Each champion is tested in worlds that were not used to train or choose it.
 
 | Challenge | Champion | Best of the first generation | Random brains | Same champion with one sense blocked |
 |---|---|---|---|---|
-| Creatures: meals each | 65–73 | 60–65 | 17 | 21–27 (smell of food) |
+| Creatures: meals each | 64–73 | 60–65 | 17 | 19–27 (smell of food) |
 | Rocket: good landings | 94–98% | 0–7% | 0% | 0% (velocity) |
 | Racing drone, in 3D: rings in a row | 4.5–9.7 | 0 | 0 | 0–0.2 (view of the next ring) |
 

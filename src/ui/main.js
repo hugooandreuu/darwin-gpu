@@ -96,7 +96,7 @@ const betweenFrames = (work) => new Promise((done, fail) => jobs.push(() => work
 let pace = 16; // steps that fit in GPU_BUDGET on this GPU, learned on the way
 let owed = 0; // fraction of a step still to run, at slow speeds
 let drawnAt = 0;
-let seenAt = null; // "agent step" of the brain on screen
+let seenAt = null; // which brain is on screen, and from what moment
 let seenTime = 0;
 
 async function advance(elapsed) {
@@ -123,7 +123,7 @@ async function advance(elapsed) {
 
 async function look(now) {
   const { lab, camera } = session;
-  const key = () => `${camera.picked} ${lab.sim.step} ${lab.sim.live}`;
+  const key = () => `${camera.picked} ${lab.epoch} ${lab.sim.step} ${lab.sim.live}`;
   if (now - seenTime < 90 || seenAt === key()) return;
   seenTime = now;
   const asking = key();
@@ -297,8 +297,9 @@ async function save(kind) {
   const { env } = session;
   const brain = await betweenFrames(async () => {
     const saved = sessions.get(env.id);
+    const rewards = { ...saved.lab.rewards }; // the ones that choose it: they may move meanwhile
     const best = await champion(saved);
-    return best && saved.lab.export(best);
+    return best && saved.lab.export(best, { rewards });
   });
   if (!brain) return;
   const name = `darwin-${env.id}-g${brain.meta.generations}.${kind}`;

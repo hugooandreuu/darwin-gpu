@@ -95,7 +95,8 @@ export class Lab {
     this.closing = epoch;
     const totals = await sim.readTotals();
     if (epoch !== this.epoch) return null; // restarted meanwhile
-    const fit = fitness(totals, terms, this.rewards);
+    this.judged = { ...this.rewards };
+    const fit = fitness(totals, terms, this.judged);
     const order = rank(fit);
     const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
     const entry = {
@@ -130,11 +131,14 @@ export class Lab {
 
   async #trial(weights, phase, seed, mask = 0) {
     const sim = await this.#testSim();
+    if (this.destroyed) throw new Error('This laboratory no longer exists');
     sim.setWeights(weights);
     sim.mask = mask;
     sim.reset({ seed, phase });
     sim.run(this.env.episode);
-    return sim.readTotals();
+    const totals = await sim.readTotals();
+    if (this.destroyed) throw new Error('This laboratory no longer exists'); // they would be zeros
+    return totals;
   }
 
   /** The best brain found so far. */
@@ -145,14 +149,15 @@ export class Lab {
   }
 
   /**
-   * The best brain of the first generation, for the same rewards: what choosing gets without evolving.
-   * Those brains come back from their seed, and what they collected does not depend on the rewards of that moment.
+   * The best brain of the first generation: what choosing gets without evolving. Its finalists are picked with
+   * the rewards that picked the champion's, so while nobody has evolved both are the same brain.
+   * Those brains come back from their seed; what they collected does not depend on the rewards of that moment.
    */
   #bestOfFirst(rewards) {
-    const { sim, top, founders, options: o } = this;
+    const { sim, top, founders, judged, options: o } = this;
     const { W } = sim;
     const brains = this.randomBrains(sim.n, o.seed);
-    const order = rank(fitness(founders, this.terms, rewards)).subarray(0, Math.min(FINALISTS, top));
+    const order = rank(fitness(founders, this.terms, judged)).subarray(0, Math.min(FINALISTS, top));
     const finalists = new Float32Array(order.length * W);
     order.forEach((who, i) => finalists.set(brains.subarray(who * W, (who + 1) * W), i * W));
     return this.#choose(finalists, rewards);
@@ -241,6 +246,7 @@ export class Lab {
   }
 
   destroy() {
+    this.destroyed = true;
     this.sim.destroy();
     this.tester?.then((sim) => sim.destroy());
   }

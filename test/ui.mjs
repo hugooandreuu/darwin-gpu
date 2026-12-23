@@ -249,12 +249,15 @@ async function page() {
   }
   check(!errors.length, 'switching while it runs draws the right brain');
 
+  const drawing = () => js(`document.querySelector('#brain').innerHTML`);
+  const begun = () => js('new Promise((ok) => { let k = 5; const next = () => (k-- ? requestAnimationFrame(next) : ok()); next(); })');
+
   // Moving a reward during the exam must not spoil the comparison with the first generation.
   await choose('creatures');
   const eat = (v) => js(`(() => { const s = document.querySelector('#rewards input[name=food]'); s.value = ${v}; s.dispatchEvent(new Event('input')); })()`);
   await eat(0.9); // so that it has to choose its best one again
   await click('#test');
-  await js('new Promise((ok) => { let k = 5; const next = () => (k-- ? requestAnimationFrame(next) : ok()); next(); })'); // it has begun
+  await begun();
   await eat(0);
   await until(`document.querySelector('.verdict')`);
   await eat(0.9);
@@ -297,7 +300,6 @@ async function page() {
   await sleep(150);
   await key('ArrowRight');
   await sleep(1500);
-  const drawing = () => js(`document.querySelector('#brain').innerHTML`);
   const [who, drawn] = [await text('#mind-title'), await drawing()];
   await js('GPUBuffer.prototype.mapAsync = window.quickMap');
   await key('ArrowLeft');
@@ -346,6 +348,28 @@ async function page() {
   await sleep(500);
   check(await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2 && document.activeElement.dataset.value === '8'`), 'the last choice wins and keeps the focus');
   await shot('ui-lander-new');
+
+  // The file says which rewards chose the brain, even if they move while it is being chosen.
+  await train();
+  await click('#play');
+  const land = (v) => js(`(() => { const s = document.querySelector('#rewards input[name=landed]'); s.value = ${v}; s.dispatchEvent(new Event('input')); return +s.value; })()`);
+  const worth = await land(5);
+  await click('#save-json');
+  await begun();
+  await land(0);
+  const kept = await downloaded('.json');
+  await sleep(200);
+  check(JSON.parse(fs.readFileSync(kept, 'utf8')).meta.rewards.landed === worth, 'the file keeps the rewards that chose its brain');
+
+  // Starting over while paused also changes the brain drawn.
+  await loadFile(kept);
+  await sleep(500);
+  const loaded = await drawing();
+  await click('#restart');
+  await sleep(500);
+  check((await drawing()) !== loaded, 'starting over while paused removes the loaded brain from the drawing');
+  fs.rmSync(kept);
+  await click('#play');
 
   await click('#challenges [data-value=creatures]');
   await size(1165, 720);
