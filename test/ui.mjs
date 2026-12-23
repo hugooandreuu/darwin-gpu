@@ -453,6 +453,27 @@ async function page() {
   await js('window.release()');
   await sleep(1500);
   check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it');
+
+  // Nor when it was read in time but an exam delays its laboratory: the last file is broken, and that is what stays.
+  const inQueue = await js(`(async () => {
+    const pick = (text) => {
+      const files = new DataTransfer();
+      files.items.add(new File([text], 'brain.json'));
+      const input = document.querySelector('#file');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+    };
+    document.querySelector('#file-message').textContent = '';
+    document.querySelector('#test').click();
+    pick(${JSON.stringify(fs.readFileSync(slow, 'utf8'))});
+    await new Promise((ok) => setTimeout(ok, 50));
+    pick('{');
+    return document.querySelector('#test').getAttribute('aria-disabled') === 'true' && document.querySelector('#file-message').textContent === '';
+  })()`);
+  check(inQueue, 'the first of two files waits for the exam');
+  await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+  await sleep(1000);
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Ese archivo no es'), 'a file that waits for an exam does not replace the one chosen after it');
   fs.rmSync(slow);
 
   // A file that can no longer be read says so, and the laboratory goes on.

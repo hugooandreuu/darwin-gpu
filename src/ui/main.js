@@ -36,10 +36,10 @@ let fromPanel = 0; // the last one that the experiment panel asked for
 let dropped = 0; // the last one that the panel gave up on
 let files = 0; // the last file chosen
 
-/** Creates the laboratory of a challenge, replacing the one it had. False if it is no longer wanted. */
-async function build(env, options = {}, weights = null) {
+/** Creates the laboratory of a challenge, replacing the one it had. False if it is no longer wanted, which `stale` may also say. */
+async function build(env, options = {}, weights = null, stale = () => false) {
   const mine = ++asked;
-  const late = () => mine !== asked || mine === dropped;
+  const late = () => mine !== asked || mine === dropped || stale();
   return betweenFrames(async () => {
     if (late()) return false;
     const lab = await Lab.create(device, env, { population: phone ? 4096 : 8192, ...options });
@@ -322,13 +322,14 @@ async function save(kind) {
 async function load(file) {
   if (!file) return;
   const [mine, before] = [++files, asked];
-  const late = () => mine !== files || before !== asked; // something newer was asked while it was being read
+  const stale = () => mine !== files; // another file was chosen
+  const late = () => stale() || before !== asked; // or something else was asked while it was being read
   let message;
   try {
     const text = await file.text().catch(() => { throw new FileError('fileUnread'); });
     if (late()) return;
     const { env, options, weights } = readBrain(text);
-    if (!mayErase(env) || !(await build(env, options, weights))) return;
+    if (!mayErase(env) || !(await build(env, options, weights, stale))) return;
     message = t('loaded');
   } catch (error) {
     if (!(error instanceof FileError)) throw error;
