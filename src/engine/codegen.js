@@ -1,5 +1,5 @@
 // Turns an environment plus the user's choices into one compute shader.
-import { offsets } from './net.js';
+import { LARGEST, offsets } from './net.js';
 
 const TYPES = { f32: [4, 4], u32: [4, 4], vec2f: [8, 8], vec3f: [12, 16], vec4f: [16, 16] }; // [size, alignment] in bytes
 
@@ -125,6 +125,6 @@ fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}
       let u1=max(unit(hash(r^0x51ed270bu)),1e-6); let u2=unit(hash(r^0x2545f491u));
       x+=m.sigma*sqrt(-2.0*log(u1))*cos(6.2831853*u2);
     }
-    dst[i*${W}u+k]=x;
+    dst[i*${W}u+k]=clamp(x,-${LARGEST}.0,${LARGEST}.0);
   }
 }`;

@@ -143,6 +143,7 @@ const texts = {
   saved: { es: 'Descargado: {f}', en: 'Downloaded: {f}' },
   loaded: { es: 'Cargado. Todos parten de ese cerebro: pruébalo o sigue entrenando.', en: 'Loaded. Everybody starts from that brain: test it or keep training.' },
   fileBroken: { es: 'Ese archivo no es un cerebro de Darwin GPU, o está dañado.', en: 'That file is not a Darwin GPU brain, or it is damaged.' },
+  fileUnread: { es: 'No se ha podido leer ese archivo. ¿Se ha movido o borrado? Vuelve a elegirlo.', en: 'That file could not be read. Was it moved or deleted? Choose it again.' },
   fileOther: { es: 'Ese cerebro es de un reto que aquí no existe.', en: 'That brain belongs to a challenge that does not exist here.' },
   fileMismatch: { es: 'Ese cerebro no encaja con el reto «{env}»: sus sentidos, acciones o tamaño no coinciden.', en: 'That brain does not fit “{env}”: its senses, actions or size do not match.' },
 

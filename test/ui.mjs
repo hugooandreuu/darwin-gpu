@@ -390,6 +390,33 @@ async function page() {
   await sleep(500); // the title does not tell: the nearest may be the first one, the best of the last generation
   const moves = (await compare(whole, await still('ui-drone-followed'))).share;
   check(moves > 0.2, `drone: paused at full speed, the camera follows the chosen one (${Math.round(moves * 100)} % of the picture changes)`);
+
+  // On a dense screen the chosen one looks as large as on any other, and a tap reaches it just the same.
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: 4000 });
+  const light = async (density) => {
+    for (const width of [380, 390]) { // the page only looks at the density when the size changes
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: density, mobile: false });
+      await sleep(300);
+    }
+    await js(`document.querySelector('#view').scrollIntoView({ block: 'center' })`);
+    await sleep(200);
+    const middle = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return { x: b.left + b.width / 2 - 15 + scrollX, y: b.top + b.height / 2 - 15 + scrollY, width: 30, height: 30, scale: 1 } })()`);
+    await shot(`ui-drone-density-${density}`, middle);
+    const picture = fs.readFileSync(path.join(OUT, `ui-drone-density-${density}.png`)).toString('base64');
+    return js(`(async () => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${picture}'), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      let light = 0;
+      for (let i = 0; i < data.length; i += 4) light += Math.min(data[i], data[i + 1], data[i + 2]) > 90;
+      return (light * 4) / data.length;
+    })()`);
+  };
+  const [plain, dense] = [await light(1), await light(2)];
+  check(plain > 0.02 && dense > plain * 0.75 && dense < plain * 1.33, `drone: as large on a dense screen as on any other (${plain.toFixed(3)} and ${dense.toFixed(3)} of the middle)`);
+  await size(1440, 900);
+  await js('scrollTo(0, 0)');
   await click('#play');
   await click('#challenges [data-value=lander]');
 
@@ -417,6 +444,12 @@ async function page() {
   const kept = await downloaded('.json');
   await sleep(200);
   check(JSON.parse(fs.readFileSync(kept, 'utf8')).meta.rewards.landed === worth, 'the file keeps the rewards that chose its brain');
+
+  // A file that can no longer be read says so, and the laboratory goes on.
+  await js(`window.read = Blob.prototype.text; Blob.prototype.text = () => Promise.reject(new DOMException('gone', 'NotFoundError'))`);
+  await loadFile(kept);
+  await js(`Blob.prototype.text = window.read`);
+  check((await text('#file-message')).startsWith('No se ha podido leer') && !(await js(`document.querySelector('#lab').hidden`)), 'a file that cannot be read only gets a message');
 
   // Starting over while paused also changes the brain drawn.
   await loadFile(kept);

@@ -91,7 +91,7 @@ export class Renderer {
 
   /**
    * @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit.
-   * In 3D scenes, the one described in space.js.
+   * In 3D scenes, the one described in space.js, with `scale` in pixels of this canvas per CSS pixel.
    */
   draw(context, camera) {
     const { width, height } = context.canvas;

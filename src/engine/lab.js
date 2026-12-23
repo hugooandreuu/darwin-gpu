@@ -2,7 +2,7 @@
 import { PHASE, Sim } from './sim.js';
 import { sensorLayout } from './codegen.js';
 import { forward, toJSON, weightCount } from './net.js';
-import { fitness, nextParents, rank } from './select.js';
+import { ELITE, fitness, nextParents, rank } from './select.js';
 import { rng } from './rng.js';
 
 export const DEFAULTS = {
@@ -20,6 +20,8 @@ const EVAL_SEED = 0x60000000;
 const FINALISTS = 16;
 
 export class Lab {
+  #ancestors = new WeakMap(); // champion → the brain of the first generation it descends from
+
   /**
    * @param options overrides of DEFAULTS, plus `sensors` and `actions` (ids) and
    *   `rewards` ({termId: weight}). Anything missing uses the environment's defaults.
@@ -70,6 +72,7 @@ export class Lab {
     this.top = null;
     this.untaught = false; // true if the first generation is made of random brains
     this.founders = null; // what each of them collected
+    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from
     this.sim.reset({ seed: this.options.seed });
   }
 
@@ -105,7 +108,10 @@ export class Lab {
       metric: this.env.metric.of(this.#sum(totals), sim.n),
     };
     this.history.push(entry);
-    sim.breed(nextParents(order, o, this.random), o.mutation, Math.floor(this.random() * 2 ** 32));
+    const { roots } = this;
+    const parents = nextParents(order, o, this.random);
+    sim.breed(parents, o.mutation, Math.floor(this.random() * 2 ** 32));
+    this.roots = parents.map((p) => roots[p & ~ELITE]);
     // Elites sit untouched in the first slots, best first.
     this.top = Math.max(1, Math.round(sim.n * o.elite));
     this.generation++;
@@ -148,32 +154,34 @@ export class Lab {
   /** The best brain found so far. */
   async champion(rewards = { ...this.rewards }) {
     if (!this.top) throw new Error('Finish at least one generation first');
-    const { sim, top } = this;
+    const { sim, top, roots } = this;
     const brains = new Float32Array(await sim.read(sim.weights, 0, Math.min(FINALISTS, top) * sim.W * 4));
-    return this.#choose(brains, (totals) => fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / sim.n);
+    const best = await this.#choose(brains, (totals) => fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / sim.n);
+    const brain = brains.slice(best * sim.W, (best + 1) * sim.W);
+    this.#ancestors.set(brain, roots[best]);
+    return brain;
   }
 
   /**
    * The best brain of the first generation at what the metric counts: how far choosing gets without evolving.
    * It ignores the rewards of the person, which can move at any time: a badly chosen one would make any brain
    * look as if it had learned. The usual rewards also propose finalists, because the metric alone may tie.
-   * And so does `brain`, the one in the exam, if it is one of them: nobody learns by staying the same.
+   * And the `ancestor` of the one in the exam is always a finalist: whoever does no better than it has not learned.
    * @param founders what each brain of the first generation collected; the brains come back from their seed
    */
-  #bestOfFirst(founders, brain) {
+  async #bestOfFirst(founders, ancestor) {
     const { terms, env } = this;
     const { n, W } = this.sim;
     const brains = this.randomBrains(n, this.options.seed);
     const at = (i) => brains.subarray(i * W, (i + 1) * W);
     const usual = Object.fromEntries(env.rewards.map((r) => [r.id, r.weight]));
     const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), 1));
-    const finalists = new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]));
-    for (let i = 0; i < n; i++) if (at(i).every((w, k) => w === brain[k])) finalists.add(i);
-    return this.#choose(Float32Array.from([...finalists].flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n));
+    const finalists = [...new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]).concat(ancestor ?? []))];
+    return at(finalists[await this.#choose(Float32Array.from(finalists.flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n))]);
   }
 
   /**
-   * The best of a few finalists. One good score can be luck, or come from living
+   * Which of a few finalists is the best. One good score can be luck, or come from living
    * off the others, so each one plays again in a new world full of its own copies.
    * `value` turns what they all collected into their score.
    */
@@ -184,8 +192,7 @@ export class Lab {
     for (let i = 0; i < k; i++) {
       score[i] = value(await this.#trial(brains.subarray(i * W, (i + 1) * W), PHASE.choose, PICK_SEED));
     }
-    const best = rank(score)[0];
-    return brains.slice(best * W, (best + 1) * W);
+    return rank(score)[0];
   }
 
   /**
@@ -207,7 +214,7 @@ export class Lab {
     const out = {
       champion: await run(brain),
       random: await run(this.randomBrains(this.sim.n, EVAL_SEED)),
-      first: founders && (await run(await this.#bestOfFirst(founders, brain))),
+      first: founders && (await run(await this.#bestOfFirst(founders, this.#ancestors.get(brain)))),
       without: {},
     };
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));

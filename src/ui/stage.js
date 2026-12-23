@@ -41,7 +41,7 @@ export class Stage {
   /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel. */
   view(width, height, ratio) {
     const { camera, env, renderer } = this.current();
-    if (renderer.scene.space) return { ...camera, follow: camera.follow && !this.hurry };
+    if (renderer.scene.space) return { ...camera, scale: ratio, follow: camera.follow && !this.hurry };
     const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
     if (renderer.scene.fit) return { ...base, ...renderer.scene.fit(width, height) };
     // Never show more than one copy of a world that wraps around.

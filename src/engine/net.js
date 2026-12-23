@@ -35,7 +35,8 @@ export function forward(shape, weights, input) {
 }
 
 const FORMAT = 'darwin-gpu/net@1';
-const LARGEST = 1000; // evolved weights stay around 10; huge ones overflow, and then every machine answers differently
+/** Mutations stop here and files with more are refused. Evolved weights stay around 10; huge ones overflow, and then every machine answers differently. */
+export const LARGEST = 1000;
 
 /** Plain JSON for a trained brain: enough to run it anywhere. */
 export function toJSON({ env, shape, sensors, actions, weights, meta = {} }) {

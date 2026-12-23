@@ -4,6 +4,7 @@
 <script type="module">
 import { environments } from '../../src/envs/index.js';
 import { Lab } from '../../src/engine/lab.js';
+import { fromJSON } from '../../src/engine/net.js';
 
 const q = new URLSearchParams(location.search);
 const out = { failed: [] };
@@ -52,6 +53,7 @@ try {
       // Nobody learns by moving the rewards: these champions are brains of the first generation, untouched.
       const moved = await Lab.create(device, env, { seed });
       const usual = { ...moved.rewards };
+      const { first: least } = await lab.evaluate(brain.slice()); // a copy has no known ancestor, which can only raise it
       const none = Object.fromEntries(Object.keys(usual).map((k) => [k, 0]));
       for (const [name, exam, ...played] of [
         ['zero in the exam', none, usual],
@@ -67,7 +69,15 @@ try {
         Object.assign(moved.rewards, exam);
         const { champion, first } = await moved.evaluate(await moved.champion());
         check(champion - first < margin / 2, `${env.id}, seed ${seed}, rewards ${name}: a brain nobody evolved beats the first generation (${champion} and ${first})`);
-        check(Math.abs(first - e.first) < margin / 2, `${env.id}, seed ${seed}, rewards ${name}: the best of the first generation depends on them (${first} and ${e.first})`);
+        check(first > least - margin / 2, `${env.id}, seed ${seed}, rewards ${name}: they lower the best of the first generation (${first} and ${least})`);
+      }
+      // Nor by choosing for longer: two generations of this small brain hardly change an ancestor that was already good.
+      if (env.id === 'creatures') {
+        const small = await Lab.create(device, env, { seed: 2, population: 4096, hidden: 4, sensors: ['smellFood', 'wall'], actions: ['turn'] });
+        while (small.generation < 2) await small.tick(1e9);
+        const { champion, first } = await small.evaluate(await small.champion());
+        check(champion - first < margin, `${env.id}: choosing twice passes for learning (${champion} and ${first})`);
+        small.destroy();
       }
       const going = moved.evaluate(brain);
       moved.restart();
@@ -113,6 +123,12 @@ try {
       // The largest weights that a file may bring still give an answer.
       lab.sim.setWeights(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
       check((await lab.inspect(5)).gpuOutput.every((v) => Math.abs(v) <= 1), `${env.id}: large weights overflow`);
+      // And the page can read again what it saves after evolving them.
+      lab.startFrom(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
+      await lab.tick(1e9);
+      const grown = new Float32Array(await lab.sim.read(lab.sim.weights));
+      check(grown.every((w) => Math.abs(w) <= 1000), `${env.id}: evolving makes weights that no file may bring`);
+      fromJSON(JSON.parse(JSON.stringify(lab.export(await lab.champion()))));
 
       // Overlapping calls: only one closes the generation, and a restart cancels it.
       lab.restart();

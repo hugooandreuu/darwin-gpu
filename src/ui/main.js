@@ -311,7 +311,7 @@ async function load(file) {
   if (!file) return;
   let message;
   try {
-    const { env, options, weights } = readBrain(await file.text());
+    const { env, options, weights } = readBrain(await file.text().catch(() => { throw new FileError('fileUnread'); }));
     if (!mayErase(env) || !(await build(env, options, weights))) return;
     message = t('loaded');
   } catch (error) {
