@@ -33,15 +33,17 @@ const brainView = new BrainView($('brain'));
 
 let asked = 0; // the last laboratory asked for; older requests are dropped
 let fromPanel = 0; // the last one that the experiment panel asked for
+let dropped = 0; // the last one that the panel gave up on
 let files = 0; // the last file chosen
 
-/** Creates the laboratory of a challenge, replacing the one it had. False if something newer was asked meanwhile. */
+/** Creates the laboratory of a challenge, replacing the one it had. False if it is no longer wanted. */
 async function build(env, options = {}, weights = null) {
   const mine = ++asked;
+  const late = () => mine !== asked || mine === dropped;
   return betweenFrames(async () => {
-    if (mine !== asked) return false;
+    if (late()) return false;
     const lab = await Lab.create(device, env, { population: phone ? 4096 : 8192, ...options });
-    if (mine !== asked) {
+    if (late()) {
       lab.destroy();
       return false;
     }
@@ -74,7 +76,7 @@ function rebuild(env, options) {
   if (options) {
     build(env, options);
     fromPanel = asked;
-  } else if (asked === fromPanel) asked++;
+  } else dropped = fromPanel;
 }
 
 /** Changes when the best brain may be another one. A loaded one stays the best until a generation has been trained. */

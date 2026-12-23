@@ -468,8 +468,24 @@ async function page() {
   await click('#restart');
   await sleep(500);
   check((await drawing()) !== loaded, 'starting over while paused removes the loaded brain from the drawing');
-  fs.rmSync(kept);
   await click('#play');
+
+  // Touching the panel while a file is being read does not lose the file, even if the panel made these brains.
+  await js(sized(4));
+  await until(`document.querySelectorAll('#brain circle').length === 5 + 4 + 2`, 5);
+  await train();
+  await js(`(() => {
+    window.read = Blob.prototype.text;
+    Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
+    delete window.release;
+  })()`);
+  const input = await send('DOM.querySelector', { nodeId: (await send('DOM.getDocument')).root.nodeId, selector: '#file' });
+  await send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [kept] });
+  await until('window.release');
+  await js(`${sized(12)} window.release()`);
+  await sleep(1500);
+  check((await text('#file-message')).startsWith('Cargado') && (await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`)), 'touching the panel while a file is being read does not lose the file');
+  fs.rmSync(kept);
 
   await click('#challenges [data-value=creatures]');
   await size(1165, 720);
