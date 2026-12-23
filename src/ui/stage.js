@@ -1,6 +1,6 @@
 // The world on screen: camera, pointer, touch and keyboard.
 import { $, choice, press } from './dom.js';
-import { CLEAR, orbit, project } from '../render/space.js';
+import { orbit, pickAt } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
 const LOOK = 'look';
@@ -186,15 +186,12 @@ export class Stage {
     const at = await renderer.scene.positions(lab);
     const view = this.view(box.width, box.height, 1);
     const target = view.follow ? at(camera.picked) : renderer.scene.target;
-    const axes = orbit(view, box.width, box.height);
-    let best = null, near = e ? REACH : Infinity;
-    for (let i = 0; i < lab.sim.n; i++) {
-      const point = at(i);
-      const spot = project(axes, target, point);
-      const seen = spot && !(view.follow && i !== camera.picked && (spot[2] < axes.dist * CLEAR.camera || Math.hypot(...point.map((v, k) => v - target[k])) < CLEAR.followed));
-      const d = seen ? Math.hypot(spot[0] - pointer[0], spot[1] - pointer[1]) : Infinity;
-      if (d < near) [best, near] = [i, d];
-    }
+    const best = pickAt(orbit(view, box.width, box.height), target, at, lab.sim.n, pointer, {
+      reach: e ? REACH : Infinity,
+      reaches: renderer.scene.reaches,
+      picked: camera.picked,
+      follow: view.follow,
+    });
     if (best === null) camera.follow = false;
     else this.#choose(session, best);
   }

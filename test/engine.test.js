@@ -22,7 +22,7 @@ test('a brain survives JSON, and broken files are rejected', () => {
   const shape = { inputs: 1, hidden: 1, outputs: 1 };
   const file = toJSON({ env: 'x', shape, sensors: ['s'], actions: ['a'], weights: new Float32Array([1, 2, 3, 4]) });
   assert.deepEqual([...fromJSON(JSON.parse(JSON.stringify(file))).weights], [1, 2, 3, 4]);
-  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, weights: [1, 2, 3, 1e39] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
+  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, weights: [1, 2, 3, 1e39] }, { ...file, weights: [1, 2, 3, -3.3e38] }, { ...file, weights: [1, 2, 3, '4'] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
     assert.throws(() => fromJSON(bad));
 });
 

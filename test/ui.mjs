@@ -83,8 +83,8 @@ const shot = async (name, clip) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full'), clip });
   fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
-/** The largest difference between two pictures in any channel of any pixel, from 0 to 255. */
-const contrast = (...pictures) =>
+/** Compares two pictures. `most`: the largest difference in any channel of any pixel, from 0 to 255. `share`: how much of them differs clearly, from 0 to 1. */
+const compare = (...pictures) =>
   js(`(async () => {
     const [a, b] = await Promise.all(${JSON.stringify(pictures.map((p) => p.toString('base64')))}.map(async (text) => {
       const image = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
@@ -92,8 +92,11 @@ const contrast = (...pictures) =>
       context.drawImage(image, 0, 0);
       return context.getImageData(0, 0, image.width, image.height).data;
     }));
-    return a.length === b.length ? a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0) : 255;
+    if (a.length !== b.length) return { most: 255, share: 1 };
+    const gaps = a.map((v, i) => Math.abs(v - b[i]));
+    return { most: gaps.reduce((x, y) => Math.max(x, y), 0), share: gaps.filter((v) => v > 4).length / gaps.length };
   })()`);
+const contrast = async (...pictures) => (await compare(...pictures)).most;
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
 const open = async () => {
   await send('Page.navigate', { url });
@@ -270,6 +273,47 @@ async function page() {
   // In a shared world the same brain does not score exactly the same twice.
   check(Math.abs(moved - calm) < 3, `a reward moved during the exam spoils nothing (best of the first ${moved}, and ${calm} without moving it)`);
 
+  // A step asked for during an exam belongs to the challenge that was on screen.
+  const bar = () => js(`document.querySelector('#progress i, #progress *').style.width`);
+  await click('#play');
+  await choose('drone');
+  await begun();
+  const parked = await bar();
+  await choose('creatures');
+  await begun();
+  const waiting = await bar();
+  await js(`document.querySelector('.verdict')?.remove()`);
+  await js(`(() => { for (const s of ['#test', '#step', '#challenges [data-value=drone]']) document.querySelector(s).click(); })()`);
+  await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+  await begun();
+  check((await bar()) === parked, 'a step asked for during an exam leaves the next challenge alone');
+  await choose('creatures');
+  await begun();
+  check((await bar()) !== waiting, 'and moves the one it was asked for');
+  await click('#play');
+
+  // A recording that starts before the last one closes: each one ends its own.
+  await js(`(() => {
+    const capture = HTMLCanvasElement.prototype.captureStream;
+    const link = URL.createObjectURL;
+    window.streams = [];
+    window.films = []; // on disk the second one replaces the first: they have the same name
+    URL.createObjectURL = (blob) => { if (blob.type.startsWith('video')) window.films.push(blob.size); return link.call(URL, blob); };
+    HTMLCanvasElement.prototype.captureStream = function (...a) { const s = capture.apply(this, a); window.streams.push(s); return s; };
+  })()`);
+  const live = () => js(`window.streams.map((s) => s.getTracks().some((t) => t.readyState === 'live')).join()`);
+  await click('#record');
+  await sleep(1500);
+  await js(`(() => { const b = document.querySelector('#record'); b.click(); b.click(); })()`);
+  await sleep(1500);
+  check((await live()) === 'false,true' && (await text('#record')) !== 'Grabar vídeo', `a new recording survives the end of the last one (${await live()}, ${await text('#record')})`);
+  await click('#record');
+  await sleep(1000);
+  check((await live()) === 'false,false', 'and closes when asked');
+  const films = await js('window.films');
+  check(films.length === 2 && films.every((bytes) => bytes > 1000), `each one gives its video: ${films} bytes`);
+  clearDownloads();
+
   // An exam belongs to the rewards it was made with.
   await choose('lander');
   await click('#play');
@@ -280,7 +324,6 @@ async function page() {
   check((await text('#exam-note')).startsWith('Has cambiado los premios'), 'changing a reward marks the result as old');
 
   // Looking at another agent while paused moves nothing.
-  const bar = () => js(`document.querySelector('#progress i, #progress *').style.width`);
   const at = await bar();
   await js(`document.querySelector('#view').focus()`);
   for (let k = 0; k < 5; k++) {
@@ -333,6 +376,20 @@ async function page() {
   await sleep(300);
   views.push(await still('ui-drone-close'));
   check((await contrast(views[2], views[3])) > 60, 'drone: the wheel moves it closer');
+
+  // Paused at full speed, choosing somebody follows it just the same.
+  await click('#play');
+  await click('#speed [data-value=max]');
+  await begun();
+  await click('#play');
+  await click('#speed [data-value=normal]');
+  await begun();
+  const whole = await still('ui-drone-whole');
+  await js(`document.querySelector('#view').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await sleep(500); // the title does not tell: the nearest may be the first one, the best of the last generation
+  const moves = (await compare(whole, await still('ui-drone-followed'))).share;
+  check(moves > 0.2, `drone: paused at full speed, the camera follows the chosen one (${Math.round(moves * 100)} % of the picture changes)`);
   await click('#play');
   await click('#challenges [data-value=lander]');
 
@@ -397,6 +454,12 @@ async function page() {
   await open();
   check(/^(Seguir|Resume)$/.test(await text('#play')), 'reduced motion starts paused');
 
+  // A brain with no actions waits for one: nothing that was being built may take its place.
+  const acts = `[...document.querySelectorAll('#actions input')]`;
+  await js(`${acts}.forEach((box) => box.click())`);
+  await sleep(1500);
+  check(await js(`${acts}.every((box) => !box.checked) && !document.querySelector('#pending').hidden && document.querySelector('#apply').hidden`), 'with no actions, the page keeps asking for one');
+
   // Lose the graphics card, and then never have one.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     const request = GPUAdapter.prototype.requestDevice;
@@ -410,6 +473,13 @@ async function page() {
   await js('device.destroy()');
   await until(`!document.querySelector('#problem').hidden`, 5);
   check(true, await text('#problem-title'));
+  await open();
+  await choose('lander');
+  await train();
+  await js(`document.querySelector('#test').click(); new Promise((ok) => setTimeout(ok, 150)).then(() => device.destroy())`);
+  await until(`!document.querySelector('#problem').hidden`, 5);
+  await sleep(1500);
+  check(!errors.length, 'losing it in the middle of an exam breaks nothing else');
 
   // A graphics card that refuses the laboratory: the page has to say so.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `GPUDevice.prototype.createComputePipelineAsync = GPUDevice.prototype.createComputePipeline = () => { throw new Error('refused') }` });

@@ -3,10 +3,14 @@ import { CLEAR, positions3D, spaceWGSL } from './space.js';
 
 const TUBE = [40, 8]; // sides of a ring, around and across
 const TARGET = [0, 2.6, 0]; // the middle of the circuit
+// Length of an arm: in metres, and the least in pixels, to be seen from afar.
+const CROWD = [0.13, 2.2];
+const CHOSEN = [0.28, 10];
 
 export default {
   space: { yaw: 0.5, pitch: 0.42, near: 6, far: 33 },
   target: TARGET,
+  reaches: { crowd: CROWD.map((v) => v * 1.5), chosen: CHOSEN.map((v) => v * 1.5) }, // to the tip of the propellers
   layers: [
     { vertex: 'everywhere', fragment: 'floor' },
     { vertex: 'shadow', fragment: 'blot', vertices: 6, everybody: true },
@@ -87,14 +91,14 @@ fn build(i:u32,v:u32,size:f32,colour:vec3f,close:f32)->Paint{
   return Paint(project(p),colour*m.tone,facing,vec3f(m.disc,close*f32(v<72u)),depth_of(p));
 }
 @vertex fn crowd(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Paint{
-  let depth=depth_of(state[i].pos); var size=max(0.13,2.2*depth/view.focal);
+  let depth=depth_of(state[i].pos); var size=max(${CROWD[0]},${CROWD[1]}*depth/view.focal);
   // Nobody stands between the camera and the drone that it follows.
   if(view.follow==1u&&(depth<view.dist*${CLEAR.camera}||distance(state[i].pos,target_point())<${CLEAR.followed})){size=0.0;}
   return build(i,v,size,mix(vec3f(1.0,0.42,0.10),vec3f(1.0,0.70,0.36),state[i].hue),f32(view.follow));
 }
 @vertex fn chosen(@builtin(vertex_index) v:u32)->Paint{
   let depth=depth_of(state[view.picked].pos);
-  return build(view.picked,v,max(0.28,10.0*depth/view.focal),vec3f(1.35,1.27,1.15),1.0);
+  return build(view.picked,v,max(${CHOSEN[0]},${CHOSEN[1]}.0*depth/view.focal),vec3f(1.35,1.27,1.15),1.0);
 }
 
 // Around the chosen one, always in sight.

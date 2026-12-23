@@ -20,9 +20,9 @@ export class Video {
 
   start() {
     const type = TYPES.find((t) => MediaRecorder.isTypeSupported(t));
+    const chunks = (this.chunks = []);
     this.recorder = new MediaRecorder(this.canvas.captureStream(FPS), { mimeType: type, videoBitsPerSecond: 16e6 });
-    this.chunks = [];
-    this.recorder.ondataavailable = (e) => this.chunks.push(e.data);
+    this.recorder.ondataavailable = (e) => chunks.push(e.data);
     this.recorder.start(1000);
     this.since = performance.now();
   }
@@ -55,12 +55,13 @@ export class Video {
 
   /** @returns {Promise<Blob>} */
   stop() {
+    const { recorder, chunks } = this; // another recording may start before this one closes
     return new Promise((done) => {
-      this.recorder.onstop = () => {
-        for (const track of this.recorder.stream.getTracks()) track.stop();
-        done(new Blob(this.chunks, { type: this.recorder.mimeType }));
+      recorder.onstop = () => {
+        for (const track of recorder.stream.getTracks()) track.stop();
+        done(new Blob(chunks, { type: recorder.mimeType }));
       };
-      this.recorder.stop();
+      recorder.stop();
     });
   }
 }

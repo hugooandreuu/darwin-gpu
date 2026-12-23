@@ -101,7 +101,6 @@ let seenTime = 0;
 
 async function advance(elapsed) {
   const { lab, env, goal } = session;
-  stage.hurry = goal !== null || speed === 'max';
   if (!stage.hurry) {
     owed = Math.min(owed + (elapsed / 1000) * RATES[speed], pace);
     const steps = Math.floor(owed);
@@ -137,6 +136,7 @@ async function look(now) {
 async function frame(now, elapsed) {
   while (jobs.length) await jobs.shift()();
   if (!session) return;
+  stage.hurry = playing && (session.goal !== null || speed === 'max');
   if (playing) {
     const entry = await advance(elapsed);
     if (entry) {
@@ -147,7 +147,7 @@ async function frame(now, elapsed) {
   await look(now);
 
   // At full speed the world is a time-lapse; there is no point in drawing every blur.
-  const wait = !stage.hurry || !playing ? 0 : calm.matches ? 500 : 80;
+  const wait = !stage.hurry ? 0 : calm.matches ? 500 : 80;
   if (now - drawnAt >= wait) {
     stage.draw();
     drawnAt = now;
@@ -237,7 +237,7 @@ function showAll() {
   $('file-message').textContent = '';
   if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
   stage.controls();
-  showExperiment(session, (options) => build(env, { ...options, rewards: lab.rewards }), showProgress);
+  showExperiment(session, (options) => (options ? build(env, { ...options, rewards: lab.rewards }) : asked++), showProgress);
   showResult($('result'), env, session.scores);
   showProgress();
 }
@@ -281,10 +281,9 @@ async function test() {
     await betweenFrames(async () => {
       const tested = sessions.get(env.id); // by now it may be a new one
       const { lab } = tested;
-      const rewards = { ...lab.rewards };
       const about = { generation: lab.generation, version: versionOf(tested) }; // the rewards may move meanwhile
       const brain = await champion(tested);
-      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors, rewards })), ...about };
+      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), ...about };
     });
   } finally {
     testing = false;
@@ -324,9 +323,10 @@ async function load(file) {
 
 async function toggleVideo() {
   if (video?.recorder?.state === 'recording') {
+    const { env } = video;
     const blob = await video.stop();
-    $('record').textContent = t('record');
-    download(blob, `darwin-${video.env}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
+    if (video.recorder.state !== 'recording') $('record').textContent = t('record'); // or there is already another one
+    download(blob, `darwin-${env}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
     return;
   }
   if (!Video.supported()) return void ($('status').textContent = t('noVideo'));
@@ -397,7 +397,10 @@ $('copy').onclick = () =>
   );
 $('train').onclick = toggleLesson;
 $('play').onclick = () => setPlaying(!playing);
-$('step').onclick = () => betweenFrames(() => session.lab.tick(1)).then((entry) => entry && showProgress());
+$('step').onclick = () => {
+  const { env } = session; // by the time it runs, another one may be on screen
+  betweenFrames(() => sessions.get(env.id).lab.tick(1)).then((entry) => entry && showProgress());
+};
 $('restart').onclick = () => {
   const { env } = session;
   if (!mayErase(env)) return;
@@ -431,5 +434,9 @@ async function start() {
   build(environments[0]);
   await run();
 }
+addEventListener('unhandledrejection', (e) => {
+  e.preventDefault(); // `failed` tells it, and to the person too
+  failed(e.reason);
+});
 showLoading();
 start().catch(failed);

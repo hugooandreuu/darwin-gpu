@@ -4,7 +4,7 @@ import { count, local, pick, t } from './i18n.js';
 
 const SIZES = [4, 8, 12, 24];
 
-/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, `onReward()` when a reward moves. */
+/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, or with null to give up on the last ones asked for, `onReward()` when a reward moves. */
 export function showExperiment(session, onBuild, onReward) {
   const { env, lab } = session;
   const { sensors, actions, hidden } = lab.options;
@@ -17,7 +17,8 @@ export function showExperiment(session, onBuild, onReward) {
     const valid = draft.sensors.length > 0 && draft.actions.length > 0;
     const nothingToLose = lab.generation === 0 && !session.loaded;
     // Even if it is the same: it may be undoing a change that is still being built.
-    if (valid && nothingToLose) return onBuild(draft);
+    if (nothingToLose) onBuild(valid ? draft : null);
+    if (valid && nothingToLose) return;
     $('pending').hidden = same;
     $('pending-text').textContent = !valid ? t('needOne') : lab.generation ? t('pending', { n: count(lab.generation) }) : t('pendingLoaded');
     $('apply').hidden = !valid;

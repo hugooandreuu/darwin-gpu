@@ -35,6 +35,7 @@ export function forward(shape, weights, input) {
 }
 
 const FORMAT = 'darwin-gpu/net@1';
+const LARGEST = 1000; // evolved weights stay around 10; huge ones overflow, and then every machine answers differently
 
 /** Plain JSON for a trained brain: enough to run it anywhere. */
 export function toJSON({ env, shape, sensors, actions, weights, meta = {} }) {
@@ -50,7 +51,7 @@ export function fromJSON(data) {
     throw new Error('Brain file has an invalid shape');
   if (![sensors, actions].every((l) => Array.isArray(l) && l.every((x) => typeof x === 'string')))
     throw new Error('Brain file is missing its sensors or actions');
-  if (!Array.isArray(weights) || weights.length !== weightCount(shape) || !weights.every((w) => Number.isFinite(w) && Number.isFinite(Math.fround(w))))
-    throw new Error('Brain file has the wrong number of weights');
+  if (!Array.isArray(weights) || weights.length !== weightCount(shape)) throw new Error('Brain file has the wrong number of weights');
+  if (!weights.every((w) => typeof w === 'number' && Math.abs(w) <= LARGEST)) throw new Error('Brain file has weights that are not numbers or are too large');
   return { ...data, weights: Float32Array.from(weights) };
 }
