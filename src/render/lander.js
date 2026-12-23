@@ -31,7 +31,7 @@ export default {
   }
   var c=mix(vec3f(0.085,0.095,0.095),vec3f(0.040,0.050,0.052),min(p.y/3.0,1.0));
   c+=0.035*f32(abs(fract(p.y*2.0+0.5)-0.5)<px); // one line every half unit of height
-  c+=vec3f(1.0,0.6,0.25)*0.09*exp(-pow(p.x/0.12,2.0))*exp(-p.y*1.1);
+  c+=vec3f(1.0,0.6,0.25)*0.09*exp(-p.x*p.x/0.0144)*exp(-p.y*1.1);
   return vec4f(c,1.0);
 }
 

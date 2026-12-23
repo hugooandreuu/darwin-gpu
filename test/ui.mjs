@@ -83,6 +83,20 @@ const shot = async (name, clip) => {
   const { data } = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: name.endsWith('full'), clip });
   fs.writeFileSync(path.join(OUT, `${name}.png`), Buffer.from(data, 'base64'));
 };
+/** Compares two pictures. `most`: the largest difference in any channel of any pixel, from 0 to 255. `share`: how much of them differs clearly, from 0 to 1. */
+const compare = (...pictures) =>
+  js(`(async () => {
+    const [a, b] = await Promise.all(${JSON.stringify(pictures.map((p) => p.toString('base64')))}.map(async (text) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(text), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    if (a.length !== b.length) return { most: 255, share: 1 };
+    const gaps = a.map((v, i) => Math.abs(v - b[i]));
+    return { most: gaps.reduce((x, y) => Math.max(x, y), 0), share: gaps.filter((v) => v > 4).length / gaps.length };
+  })()`);
+const contrast = async (...pictures) => (await compare(...pictures)).most;
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
 const open = async () => {
   await send('Page.navigate', { url });
@@ -132,7 +146,10 @@ async function challenge(env) {
   await click('#test');
   await until(`document.querySelector('.verdict')`);
   console.log(`     ${await text('.verdict')}`);
-  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: learns, and the exam says so`);
+  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: beats chance`);
+  // Among thousands of random creatures there are already good ones, so there the exam may say that evolving added little.
+  const said = await text('.verdict');
+  check(/ha aprendido/.test(said) || (env === 'creatures' && /primera generación ya sacaba/.test(said)), `${env}: the exam tells learning from choosing`);
   await sleep(2500);
   await shot(`ui-${env}`);
 
@@ -183,8 +200,10 @@ async function challenge(env) {
   check((await text('#file-message')).startsWith('Ese archivo no'), `${env}: broken file refused`);
   await click('#test');
   await until(`document.querySelector('.verdict')`);
-  check(await js(`!!document.querySelector('.verdict.better')`), `${env}: the loaded brain still knows`);
+  check(/supera al azar/.test(await text('.verdict')) && !/ha aprendido/.test(await text('.verdict')), `${env}: the loaded brain still beats chance, and nobody says it learned here`);
   check(dialogs.length === 1 && /Se borrarán las (30|60) generaciones/.test(dialogs.pop()), `${env}: loading asks before erasing`);
+  await click('#restart');
+  check(/Se quitará el cerebro/.test(dialogs.pop()), `${env}: starting over asks before removing the loaded brain`);
   fs.rmSync(await downloaded('.json'));
   fs.rmSync(await downloaded('.onnx'));
 
@@ -199,7 +218,12 @@ async function challenge(env) {
   await sleep(2000);
   await shot(`ui-mobile-${env}`);
   await shot(`ui-mobile-${env}-full`);
-  check(await js('document.documentElement.scrollWidth <= innerWidth'), `${env}: nothing overflows on a phone`);
+  // Not against innerWidth: on a phone the window itself grows with the page.
+  const wide = () => js(`Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll('.tabs')].map((e) => e.getBoundingClientRect().left + e.scrollWidth))`);
+  check((await wide()) <= 390, `${env}: nothing overflows on a phone`);
+  await size(320, 640, true);
+  await shot(`ui-small-${env}`);
+  check((await wide()) <= 320, `${env}: nor on a small one`);
 }
 
 /** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
@@ -221,6 +245,117 @@ async function page() {
     fs.rmSync(file);
   }
 
+  // Nor may the brain of one end up in the drawing of another: that would be an error in the console.
+  for (let k = 0; k < 24; k++) {
+    await choose(CHALLENGES[k % CHALLENGES.length]);
+    await sleep(60);
+  }
+  check(!errors.length, 'switching while it runs draws the right brain');
+
+  const drawing = () => js(`document.querySelector('#brain').innerHTML`);
+  const begun = () => js('new Promise((ok) => { let k = 5; const next = () => (k-- ? requestAnimationFrame(next) : ok()); next(); })');
+
+  // Moving a reward during the exam must not spoil the comparison with the first generation.
+  await choose('creatures');
+  const eat = (v) => js(`(() => { const s = document.querySelector('#rewards input[name=food]'); s.value = ${v}; s.dispatchEvent(new Event('input')); })()`);
+  await eat(0.9); // so that it has to choose its best one again
+  await click('#test');
+  await begun();
+  await eat(0);
+  await until(`document.querySelector('.verdict')`);
+  await eat(0.9);
+  const first = () => js(`parseFloat([...document.querySelectorAll('#result .random td:last-child')].at(-1).textContent.replace(',', '.'))`);
+  const moved = await first();
+  await js(`document.querySelector('.verdict').remove()`);
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  const calm = await first();
+  // In a shared world the same brain does not score exactly the same twice.
+  check(Math.abs(moved - calm) < 3, `a reward moved during the exam spoils nothing (best of the first ${moved}, and ${calm} without moving it)`);
+
+  // A step asked for during an exam belongs to the challenge that was on screen.
+  const bar = () => js(`document.querySelector('#progress i, #progress *').style.width`);
+  await click('#play');
+  await choose('drone');
+  await begun();
+  const parked = await bar();
+  await choose('creatures');
+  await begun();
+  const waiting = await bar();
+  await js(`document.querySelector('.verdict')?.remove()`);
+  await js(`(() => { for (const s of ['#test', '#step', '#challenges [data-value=drone]']) document.querySelector(s).click(); })()`);
+  await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+  await begun();
+  check((await bar()) === parked, 'a step asked for during an exam leaves the next challenge alone');
+  await choose('creatures');
+  await begun();
+  check((await bar()) !== waiting, 'and moves the one it was asked for');
+  await click('#play');
+
+  // A recording that starts before the last one closes: each one ends its own.
+  await js(`(() => {
+    const capture = HTMLCanvasElement.prototype.captureStream;
+    const link = URL.createObjectURL;
+    window.streams = [];
+    window.films = []; // on disk the second one replaces the first: they have the same name
+    URL.createObjectURL = (blob) => { if (blob.type.startsWith('video')) window.films.push(blob.size); return link.call(URL, blob); };
+    HTMLCanvasElement.prototype.captureStream = function (...a) { const s = capture.apply(this, a); window.streams.push(s); return s; };
+  })()`);
+  const live = () => js(`window.streams.map((s) => s.getTracks().some((t) => t.readyState === 'live')).join()`);
+  await click('#record');
+  await sleep(1500);
+  await js(`(() => { const b = document.querySelector('#record'); b.click(); b.click(); })()`);
+  await sleep(1500);
+  check((await live()) === 'false,true' && (await text('#record')) !== 'Grabar vídeo', `a new recording survives the end of the last one (${await live()}, ${await text('#record')})`);
+  await click('#record');
+  await sleep(1000);
+  check((await live()) === 'false,false', 'and closes when asked');
+  const films = await js('window.films');
+  check(films.length === 2 && films.every((bytes) => bytes > 1000), `each one gives its video: ${films} bytes`);
+  clearDownloads();
+
+  // An exam belongs to the rewards it was made with.
+  await choose('lander');
+  await click('#play');
+  await click('#test');
+  await until(`document.querySelector('.verdict')`);
+  check((await text('#exam-note')).startsWith('La mejor IA'), 'a fresh result is shown as current');
+  await js(`(() => { const s = document.querySelector('#rewards input[name=landed]'); s.value = 0; s.dispatchEvent(new Event('input')); })()`);
+  check((await text('#exam-note')).startsWith('Has cambiado los premios'), 'changing a reward marks the result as old');
+
+  // Looking at another agent while paused moves nothing.
+  const at = await bar();
+  await js(`document.querySelector('#view').focus()`);
+  for (let k = 0; k < 5; k++) {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+    await sleep(200);
+  }
+  check(/nº/.test(await text('#mind-title')) && (await bar()) === at, 'looking at others while paused moves nothing');
+  const key = async (name) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, windowsVirtualKeyCode: name === 'ArrowRight' ? 39 : 37 });
+  };
+  // Choosing another one while the GPU still answers about the last: with a slow answer, it always happens.
+  await js(`(() => {
+    const map = (window.quickMap = GPUBuffer.prototype.mapAsync);
+    GPUBuffer.prototype.mapAsync = async function (...a) { await map.apply(this, a); await new Promise((ok) => setTimeout(ok, 200)); };
+  })()`);
+  await key('ArrowRight');
+  await sleep(150);
+  await key('ArrowRight');
+  await sleep(1500);
+  const [who, drawn] = [await text('#mind-title'), await drawing()];
+  await js('GPUBuffer.prototype.mapAsync = window.quickMap');
+  await key('ArrowLeft');
+  await sleep(500);
+  await key('ArrowRight');
+  await sleep(500);
+  check((await text('#mind-title')) === who && (await drawing()) === drawn, 'paused, the brain drawn is the one named');
+  await click('#play');
+
+  const { nodes } = await send('Accessibility.getFullAXTree');
+  const sliders = nodes.filter((n) => n.role?.value === 'slider');
+  check(sliders.length > 0 && sliders.every((n) => n.name?.value), 'every slider has a name for screen readers');
+
   // Dragging turns the camera of a 3D challenge, and the wheel moves it closer.
   await click('#challenges [data-value=drone]');
   await click('#play');
@@ -229,17 +364,33 @@ async function page() {
   // Only the world: the brain next to it may refresh once more after pausing.
   const still = async (name) => (await shot(name, world), fs.readFileSync(path.join(OUT, `${name}.png`)));
   const views = [await still('ui-drone-front'), await still('ui-drone-front')];
-  check(views[0].equals(views[1]), 'drone: paused, the picture stays still');
+  // The GPU may round a few pixels of the same picture one level (of 255) up or down.
+  check((await contrast(views[0], views[1])) <= 1, 'drone: paused, the picture stays still');
   const shown = await text('#mind-title');
   await mouse('mousePressed', cx, cy);
   for (let k = 1; k <= 10; k++) await mouse('mouseMoved', cx + k * 15, cy + k * 4);
   await mouse('mouseReleased', cx + 150, cy + 40);
   views.push(await still('ui-drone-turned'));
-  check(!views[2].equals(views[1]) && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
+  check((await contrast(views[1], views[2])) > 60 && (await text('#mind-title')) === shown, 'drone: dragging turns the camera and picks nobody');
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: -400 });
   await sleep(300);
   views.push(await still('ui-drone-close'));
-  check(!views[3].equals(views[2]), 'drone: the wheel moves it closer');
+  check((await contrast(views[2], views[3])) > 60, 'drone: the wheel moves it closer');
+
+  // Paused at full speed, choosing somebody follows it just the same.
+  await click('#play');
+  await click('#speed [data-value=max]');
+  await begun();
+  await click('#play');
+  await click('#speed [data-value=normal]');
+  await begun();
+  const whole = await still('ui-drone-whole');
+  await js(`document.querySelector('#view').focus()`);
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+  await sleep(500); // the title does not tell: the nearest may be the first one, the best of the last generation
+  const moves = (await compare(whole, await still('ui-drone-followed'))).share;
+  check(moves > 0.2, `drone: paused at full speed, the camera follows the chosen one (${Math.round(moves * 100)} % of the picture changes)`);
+
   await click('#play');
   await click('#challenges [data-value=lander]');
 
@@ -256,7 +407,112 @@ async function page() {
   check(await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2 && document.activeElement.dataset.value === '8'`), 'the last choice wins and keeps the focus');
   await shot('ui-lander-new');
 
+  // The file says which rewards chose the brain, even if they move while it is being chosen.
+  await train();
+  await click('#play');
+  const land = (v) => js(`(() => { const s = document.querySelector('#rewards input[name=landed]'); s.value = ${v}; s.dispatchEvent(new Event('input')); return +s.value; })()`);
+  const worth = await land(5);
+  await click('#save-json');
+  await begun();
+  await land(0);
+  const kept = await downloaded('.json');
+  await sleep(200);
+  check(JSON.parse(fs.readFileSync(kept, 'utf8')).meta.rewards.landed === worth, 'the file keeps the rewards that chose its brain');
+
+  // A change taken back while an exam delays it must not arrive afterwards: with the button, or by choosing again what there was.
+  const sized = (n) => `document.querySelector('#size [data-value="${n}"]').click();`;
+  const trainedSo = await text('#status');
+  for (const [how, back] of [['the button', `document.querySelector('#undo').click();`], ['hand', sized(8)]]) {
+    await js(`(() => { document.querySelector('#test').click(); ${sized(4)} document.querySelector('#apply').click(); ${back} })()`);
+    await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+    await sleep(1000);
+    check((await text('#status')) === trainedSo && (await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`)), `a change taken back by ${how} during an exam erases nothing`);
+  }
+
+  // Of two files, the last one chosen stays, even if the first one takes longer to read.
+  await click('#challenges [data-value=drone]');
+  clearDownloads();
+  await click('#save-json');
+  const slow = path.join(OUT, 'slow.json');
+  fs.renameSync(await downloaded('.json'), slow);
+  await click('#save-json');
+  await downloaded('.json');
+  await click('#challenges [data-value=lander]');
+  await click('#save-json');
+  await until(`document.querySelector('#file-message').textContent.includes('lander')`);
+  await sleep(300);
+  await js(`(() => {
+    window.read = Blob.prototype.text;
+    Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
+  })()`);
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+  await send('DOM.setFileInputFiles', { nodeId, files: [slow] });
+  await until('window.release');
+  await loadFile(kept);
+  await js('window.release()');
+  await sleep(1500);
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it');
+
+  // Nor when it was read in time but an exam delays its laboratory: the last file is broken, and that is what stays.
+  const inQueue = await js(`(async () => {
+    const pick = (text) => {
+      const files = new DataTransfer();
+      files.items.add(new File([text], 'brain.json'));
+      const input = document.querySelector('#file');
+      input.files = files.files;
+      input.dispatchEvent(new Event('change'));
+    };
+    document.querySelector('#file-message').textContent = '';
+    document.querySelector('#test').click();
+    pick(${JSON.stringify(fs.readFileSync(slow, 'utf8'))});
+    await new Promise((ok) => setTimeout(ok, 50));
+    pick('{');
+    return document.querySelector('#test').getAttribute('aria-disabled') === 'true' && document.querySelector('#file-message').textContent === '';
+  })()`);
+  check(inQueue, 'the first of two files waits for the exam');
+  await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+  await sleep(1000);
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Ese archivo no es'), 'a file that waits for an exam does not replace the one chosen after it');
+  fs.rmSync(slow);
+
+  // A file that can no longer be read says so, and the laboratory goes on.
+  await js(`window.read = Blob.prototype.text; Blob.prototype.text = () => Promise.reject(new DOMException('gone', 'NotFoundError'))`);
+  await loadFile(kept);
+  await js(`Blob.prototype.text = window.read`);
+  check((await text('#file-message')).startsWith('No se ha podido leer') && !(await js(`document.querySelector('#lab').hidden`)), 'a file that cannot be read only gets a message');
+
+  // Starting over while paused also changes the brain drawn.
+  await loadFile(kept);
+  await sleep(500);
+  const loaded = await drawing();
+  await click('#restart');
+  await sleep(500);
+  check((await drawing()) !== loaded, 'starting over while paused removes the loaded brain from the drawing');
+  await click('#play');
+
+  // Touching the panel while a file is being read does not lose the file, even if the panel made these brains.
+  await js(sized(4));
+  await until(`document.querySelectorAll('#brain circle').length === 5 + 4 + 2`, 5);
+  await train();
+  await js(`(() => {
+    window.read = Blob.prototype.text;
+    Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
+    delete window.release;
+  })()`);
+  const input = await send('DOM.querySelector', { nodeId: (await send('DOM.getDocument')).root.nodeId, selector: '#file' });
+  await send('DOM.setFileInputFiles', { nodeId: input.nodeId, files: [kept] });
+  await until('window.release');
+  await js(`${sized(12)} window.release()`);
+  await sleep(1500);
+  check((await text('#file-message')).startsWith('Cargado') && (await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`)), 'touching the panel while a file is being read does not lose the file');
+  fs.rmSync(kept);
+
   await click('#challenges [data-value=creatures]');
+  await size(1165, 720);
+  check(await js(`(() => { const [a, b] = ['#tools', '#zoom'].map((s) => document.querySelector(s).getBoundingClientRect()); return b.bottom <= a.top || b.top >= a.bottom || b.left >= a.right; })()`), 'the zoom buttons leave the brushes alone');
+  await shot('ui-narrow');
+  await size(1440, 900);
   await click('#tools [data-value=wall]');
   await click('#play');
   const [x, y] = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width * 0.3, b.top + b.height * 0.4] })()`);
@@ -278,16 +534,97 @@ async function page() {
   await open();
   check(/^(Seguir|Resume)$/.test(await text('#play')), 'reduced motion starts paused');
 
+  // On a dense screen the chosen drone looks as large as on any other, and the same taps reach the same drones.
+  // A few steps from the seed, everybody has left the start and the scene is always the same one.
+  await choose('drone');
+  await js(`(() => { for (let k = 0; k < 40; k++) document.querySelector('#step').click(); })()`);
+  await begun();
+  const dense = async (density) => {
+    for (const width of [380, 390]) { // the page only looks at the density when the size changes
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: density, mobile: false });
+      await sleep(300);
+    }
+    await js(`document.querySelector('#view').scrollIntoView({ block: 'center' })`);
+    await sleep(200);
+    return js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`);
+  };
+  /** How far the white pixels of the middle, the chosen one and not the orange crowd, spread from their centre, in CSS pixels: smooth edges hardly move it. */
+  const spread = async (density) => {
+    const [x, y] = await dense(density);
+    const [left, top] = await js('[scrollX, scrollY]');
+    await shot(`ui-drone-density-${density}`, { x: x - 20 + left, y: y - 20 + top, width: 40, height: 40, scale: 1 });
+    const picture = fs.readFileSync(path.join(OUT, `ui-drone-density-${density}.png`)).toString('base64');
+    return js(`(async () => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${picture}'), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const light = [];
+      for (let i = 0; i < data.length; i += 4) if (data[i + 2] > 90 && data[i + 2] > data[i] * 0.8) light.push([(i / 4) % image.width, Math.floor(i / 4 / image.width)]);
+      const [cx, cy] = [0, 1].map((k) => light.reduce((sum, p) => sum + p[k], 0) / light.length);
+      return (Math.sqrt(light.reduce((sum, [x, y]) => sum + (x - cx) ** 2 + (y - cy) ** 2, 0) / light.length) * 40) / image.width;
+    })()`);
+  };
+  const tap = async (x, y) => {
+    await mouse('mousePressed', x, y);
+    await mouse('mouseReleased', x, y);
+    await sleep(200);
+  };
+  const reached = async (density) => {
+    const [x, y] = await dense(density);
+    const names = [];
+    for (const [dx, dy] of [[156, 15], [140, 15], [165, 5], [150, 40], [125, 0]]) { // on the crowd and around it
+      await tap(x - 150, y - 150); // on nobody: back to the whole scene
+      await tap(x + dx, y + dy);
+      names.push(await text('#mind-title'));
+    }
+    return names.join();
+  };
+  const picks = [await reached(1), await reached(2)];
+  check(picks[0] === picks[1] && new Set(picks[0].split(',')).size > 2 && /nº/.test(picks[0]), `drone: on a dense screen, the same taps reach the same ones (${picks[1]})`);
+  await js(`document.querySelector('#view').dispatchEvent(new WheelEvent('wheel', { deltaY: 4000 }))`);
+  const spreads = [await spread(1), await spread(2)];
+  check(spreads[0] > 2 && Math.abs(spreads[1] / spreads[0] - 1) < 0.15, `drone: as large on a dense screen as on any other (${spreads.map((v) => v.toFixed(1)).join(' and ')} pixels from its centre)`);
+  await size(1440, 900);
+  await js('scrollTo(0, 0)');
+  await choose('creatures');
+
+  // A brain with no actions waits for one: nothing that was being built may take its place.
+  const acts = `[...document.querySelectorAll('#actions input')]`;
+  await js(`${acts}.forEach((box) => box.click())`);
+  await sleep(1500);
+  check(await js(`${acts}.every((box) => !box.checked) && !document.querySelector('#pending').hidden && document.querySelector('#apply').hidden`), 'with no actions, the page keeps asking for one');
+
   // Lose the graphics card, and then never have one.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     const request = GPUAdapter.prototype.requestDevice;
     GPUAdapter.prototype.requestDevice = async function (...a) { return (window.device = await request.apply(this, a)); };` });
   await open();
+  await js('void device.createBuffer({ size: 4, usage: 0 })'); // fails without throwing, like running out of memory
+  await until(`!document.querySelector('#problem').hidden`, 5);
+  check(errors.length > 0, `an error of the graphics card is not kept quiet: ${await text('#problem-title')}`);
+  errors.length = 0;
+  await open();
   await js('device.destroy()');
   await until(`!document.querySelector('#problem').hidden`, 5);
   check(true, await text('#problem-title'));
+  await open();
+  await choose('lander');
+  await train();
+  await js(`document.querySelector('#test').click(); new Promise((ok) => setTimeout(ok, 150)).then(() => device.destroy())`);
+  await until(`!document.querySelector('#problem').hidden`, 5);
+  await sleep(1500);
+  check(!errors.length, 'losing it in the middle of an exam breaks nothing else');
 
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(navigator, 'gpu', { value: undefined })` });
+  // A graphics card that refuses the laboratory: the page has to say so.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `GPUDevice.prototype.createComputePipelineAsync = GPUDevice.prototype.createComputePipeline = () => { throw new Error('refused') }` });
+  await send('Page.navigate', { url });
+  await until(`!document.querySelector('#problem').hidden`, 10);
+  check(errors.length === 1 && errors.pop().includes('refused'), await text('#problem-title'));
+
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
+    for (const name of Object.getOwnPropertyNames(window)) if (name.startsWith('GPU')) delete window[name];` }); // such a browser does not have the constants either
   await send('Page.navigate', { url });
   await until(`!document.querySelector('#problem').hidden`);
   await shot('ui-no-webgpu');

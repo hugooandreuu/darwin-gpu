@@ -25,6 +25,30 @@ export function project({ right, up, ahead, dist, focal }, target, point) {
   return depth > 0.1 ? [(dot(right) * focal) / depth, (-dot(up) * focal) / depth, depth] : null;
 }
 
+/**
+ * Who is under the pointer: of those it touches, the one in front, which hides the rest; if it touches nobody,
+ * the nearest on screen within `reach` pixels. Null if there is none.
+ * @param at function from agent to its position
+ * @param reaches how far an agent of the crowd and the chosen one are drawn from there: [metres, least pixels] each
+ * @param follow true if the camera follows the agent `picked`: then those that are not drawn do not count
+ */
+export function pickAt(axes, target, at, count, [x, y], { reach, reaches, picked, follow }) {
+  let best = null, least = reach;
+  for (let i = 0; i < count; i++) {
+    const point = at(i);
+    const spot = project(axes, target, point);
+    if (!spot) continue;
+    const [sx, sy, depth] = spot;
+    if (follow && i !== picked && (depth < axes.dist * CLEAR.camera || Math.hypot(...point.map((v, k) => v - target[k])) < CLEAR.followed)) continue;
+    const away = Math.hypot(sx - x, sy - y);
+    const [metres, pixels] = i === picked ? reaches.chosen : reaches.crowd;
+    const touched = away <= Math.max(pixels, (metres * axes.focal) / depth);
+    const score = touched ? -1 / depth : away; // below zero, so that it always beats those not touched
+    if (score < least) [best, least] = [i, score];
+  }
+  return best;
+}
+
 /** Position of everybody: a function from agent to [x, y, z]. */
 export async function positions3D(lab) {
   const { stride, at } = lab.sim.layout;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { orbit, project } from '../src/render/space.js';
+import { orbit, pickAt, project } from '../src/render/space.js';
 
 const near = (a, b) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < 1e-9, `${a} is not ${b}`));
 
@@ -22,4 +22,18 @@ test('turning the camera keeps its axes square and its target centred', () => {
     assert.equal(view.dist, 5);
     near(project(view, [3, 1, 2], [3, 1, 2]), [0, 0, 5]);
   }
+});
+
+test('a tap picks the one in front of those it touches, and only then the nearest', () => {
+  const target = [0, 0, 0];
+  const pick = (points, pointer, { picked = -1, follow = false, reach = 40 } = {}) =>
+    pickAt(orbit({ yaw: 0, pitch: 0, near: 6, far: 10, follow }, 1000, 1000), target, (i) => points[i], points.length, pointer, { reach, picked, follow, reaches: { crowd: [0.2, 3], chosen: [0.4, 15] } });
+  const [front, back] = [[0.1, 0, 5], [0, 0, 0]]; // the one behind has its centre right under the pointer
+  assert.equal(pick([back, front], [0, 0]), 1);
+  assert.equal(pick([front, back], [0, 0]), 0);
+  assert.equal(pick([[0.5, 0, 0], [0.6, 0, 5]], [30, 0]), 0, 'touching nobody, the nearest on screen');
+  assert.equal(pick([[3, 0, 0]], [0, 0]), null, 'out of reach');
+  assert.equal(pick([[3, 0, 0]], [0, 0], { reach: Infinity }), 0);
+  assert.equal(pick([[0, 0, 4], [0, 0, 0], [0, 0, -3]], [0, 0], { picked: 1, follow: true }), 1, 'one that is not drawn hides nobody');
+  assert.equal(pick([[0, 0, 0], [0.35, 0, -3]], [55, 0], { picked: 0, follow: true }), 0, 'the chosen one is drawn larger');
 });

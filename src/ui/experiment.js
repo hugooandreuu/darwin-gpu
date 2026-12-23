@@ -4,12 +4,11 @@ import { count, local, pick, t } from './i18n.js';
 
 const SIZES = [4, 8, 12, 24];
 
-/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed. */
-export function showExperiment(session, onBuild) {
+/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, or with null to give up on the ones it asked for last, `onReward()` when a reward moves. */
+export function showExperiment(session, onBuild, onReward) {
   const { env, lab } = session;
   const { sensors, actions, hidden } = lab.options;
   const draft = { sensors: [...sensors], actions: [...actions], hidden };
-  const again = () => showExperiment(session, onBuild);
 
   const changed = () => {
     const now = [draft.sensors, draft.actions, draft.hidden];
@@ -17,14 +16,19 @@ export function showExperiment(session, onBuild) {
     const valid = draft.sensors.length > 0 && draft.actions.length > 0;
     const nothingToLose = lab.generation === 0 && !session.loaded;
     // Even if it is the same: it may be undoing a change that is still being built.
-    if (valid && nothingToLose) return onBuild(draft);
+    onBuild(valid && nothingToLose ? draft : null);
+    if (valid && nothingToLose) return;
     $('pending').hidden = same;
     $('pending-text').textContent = !valid ? t('needOne') : lab.generation ? t('pending', { n: count(lab.generation) }) : t('pendingLoaded');
     $('apply').hidden = !valid;
   };
+  if ($('pending').contains(document.activeElement)) $('experiment-title').focus(); // its button is about to go
   $('pending').hidden = true;
   $('apply').onclick = () => onBuild(draft);
-  $('undo').onclick = again;
+  $('undo').onclick = () => {
+    onBuild(null); // it may be waiting for an exam to end
+    showExperiment(session, onBuild, onReward);
+  };
 
   const switches = (list, key) =>
     list.map(({ id, label, hint }) =>
@@ -53,14 +57,15 @@ export function showExperiment(session, onBuild) {
     });
   showSizes();
 
-  refill($('rewards'), ...env.rewards.map((r) => slider(r, lab.rewards)));
+  refill($('rewards'), ...env.rewards.map((r) => slider(r, lab.rewards, onReward)));
 }
 
 /** A slider that fills from zero: to the right it rewards, to the left it punishes. */
-function slider({ id, label, min, max }, rewards) {
+function slider({ id, label, min, max }, rewards, onReward) {
   const at = (v) => `${((v - min) / (max - min)) * 100}%`;
   const value = el('output');
-  const input = el('input', { type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => set(+input.value) });
+  // The label would name the <output>, which comes first, and leave the slider without a name.
+  const input = el('input', { 'aria-label': pick(label), type: 'range', min, max, step: (max - min) / 40, name: id, oninput: () => (set(+input.value), onReward()) });
   const set = (v) => {
     rewards[id] = v;
     const word = t(v > 0 ? 'prize' : v < 0 ? 'penalty' : 'ignored');

@@ -29,14 +29,15 @@ export default {
   rewards: [
     { id: 'rings', weight: 10, min: 0, max: 20, label: { en: 'Crossing a ring', es: 'Cruzar un aro' } },
     { id: 'progress', weight: 4, min: 0, max: 10, label: { en: 'Getting closer to the next one', es: 'Acercarse al siguiente' } },
-    { id: 'failed', weight: -4, min: -10, max: 0, label: { en: 'Crashing or missing a ring', es: 'Estrellarse o saltarse un aro' } },
+    { id: 'failed', weight: -30, min: -40, max: 0, label: { en: 'Crashing or missing a ring', es: 'Estrellarse o saltarse un aro' } },
     { id: 'jerky', weight: 0, min: -5, max: 5, label: { en: 'Turning sharply', es: 'Girar con brusquedad' } },
   ],
   metric: {
-    of: (sum, n) => sum.rings / n,
+    // Per attempt, not per drone: with rings per drone, crashing just past the first ring to start again looks like flying.
+    of: (sum, n) => sum.rings / (n + sum.failed),
     format: (v) => v.toFixed(1),
     margin: 2, // advantage over random brains that counts as having learned
-    label: { en: 'rings per drone', es: 'aros por dron' },
+    label: { en: 'rings in a row', es: 'aros seguidos' },
   },
 
   buffers: [],
@@ -58,7 +59,7 @@ const DT=0.02; const G=9.81;
 fn env_init(i:u32,seed:u32)->S{
   let r=hash(seed); let f=vec4f(unit(hash(r+1u)),unit(hash(r+2u)),unit(hash(r+3u)),unit(hash(r+4u)))*2.0-1.0;
   // The whole population shares a circuit while training, and each one gets its own in the exam.
-  let course=select(p.seed,seed,p.vary==1u);
+  let course=select(p.seed,seed,p.phase!=0u);
   let axis=ring_axis(course,0u); let half=0.5*(atan2(axis.x,axis.z)+0.5*f.w);
   let att=normalize(vec4f(0.15*f.x,sin(half),0.15*f.y,cos(half)));
   return S(ring_at(course,0u)-axis*5.0+f.xyz*vec3f(0.8,0.6,0.8),0u,vec3f(0.0),course,att,vec3f(0.0),unit(hash(i)),0.5);

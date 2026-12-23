@@ -30,7 +30,7 @@ button {
 }
 button:hover:not(:disabled) { border-color: var(--soft); }
 button:active:not(:disabled) { transform: translateY(1px); border-bottom-width: 2px; }
-button:disabled { color: #9a897a; cursor: default; }
+button:disabled, button[aria-disabled="true"] { color: #9a897a; cursor: default; }
 button.main { background: var(--orange); border-color: #b34c06; color: #231004; font-weight: 700; }
 button.main:hover { background: #ff9041; border-color: #b34c06; }
 button.quiet { padding-inline: 2px; margin-inline-end: 12px; background: none; border-color: transparent; color: var(--soft); text-decoration: underline; text-underline-offset: 4px; text-decoration-color: var(--line); }
@@ -122,6 +122,8 @@ td i { display: block; height: 12px; min-width: 2px; background: #8d7c6d; }
 
 #problem { max-width: 620px; margin: 12vh auto; padding: 0 20px; display: grid; gap: 16px; justify-items: start; }
 #problem h2 { font-size: 34px; }
+#problem figure { margin: 12px 0 0; }
+#problem img { width: 100%; height: auto; display: block; border-radius: 8px; margin-bottom: 10px; }
 
 @media (min-width: 760px) {
   #lab { grid-template: "stage stage" auto "experiment mind" auto / 1fr 1fr; row-gap: 28px; }
@@ -131,13 +133,15 @@ td i { display: block; height: 12px; min-width: 2px; background: #8d7c6d; }
 @media (min-width: 1160px) {
   body { height: 100vh; min-height: 700px; display: flex; flex-direction: column; }
   #lab { flex: 1; min-height: 0; grid-template: "experiment stage mind" minmax(0, 1fr) / 262px minmax(0, 1fr) 312px; }
-  #world { min-height: 0; }
+  #world { min-height: 240px; }
+  #zoom { top: 10px; bottom: auto; } /* the brushes need the whole width below */
   #experiment, #mind { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0 10px 0 2px; }
   #experiment > *, #mind > * { flex: none; }
 }
 @media (max-width: 759px) {
   header { flex-wrap: wrap; padding: 12px 14px; }
   header .tabs { order: 3; flex: 1 1 100%; }
+  header .tabs button { white-space: normal; min-width: min-content; padding-inline: 6px; line-height: 1.15; }
   #lab { padding: 0 14px 28px; row-gap: 32px; }
   #blurb { font-size: 15px; }
   #world { flex: none; height: min(100vw, 56vh); }

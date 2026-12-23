@@ -22,7 +22,7 @@ test('a brain survives JSON, and broken files are rejected', () => {
   const shape = { inputs: 1, hidden: 1, outputs: 1 };
   const file = toJSON({ env: 'x', shape, sensors: ['s'], actions: ['a'], weights: new Float32Array([1, 2, 3, 4]) });
   assert.deepEqual([...fromJSON(JSON.parse(JSON.stringify(file))).weights], [1, 2, 3, 4]);
-  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, weights: [1, 2, 3, 1e39] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
+  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, weights: [1, 2, 3, 1e39] }, { ...file, weights: [1, 2, 3, -3.3e38] }, { ...file, weights: [1, 2, 3, '4'] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
     assert.throws(() => fromJSON(bad));
 });
 
@@ -47,6 +47,15 @@ test('the generator repeats itself from the same seed', () => {
 test('state layout follows WGSL alignment', () => {
   assert.deepEqual(stateLayout([['pos', 'vec2f'], ['a', 'f32'], ['b', 'vec2f']]), { at: { pos: 0, a: 8, b: 16 }, stride: 24 });
   assert.deepEqual(stateLayout([['pos', 'vec3f'], ['a', 'f32'], ['b', 'vec3f'], ['c', 'vec4f'], ['d', 'u32']]), { at: { pos: 0, a: 12, b: 16, c: 32, d: 48 }, stride: 64 });
+});
+
+test('a drone gains next to nothing by crossing a ring or two, crashing and starting again', () => {
+  const { metric, rewards } = environments.find((e) => e.id === 'drone');
+  const [n, lives] = [100, 20];
+  assert.equal(metric.of({ rings: n * lives, failed: n * (lives - 1) }, n), 1, 'one ring per attempt, however many attempts');
+  const weight = Object.fromEntries(rewards.map((r) => [r.id, r.weight]));
+  // Two rings, the approach to three (some 8 m each) and a crash are worth much less than flying through one more.
+  assert.ok(2 * weight.rings + 3 * weight.progress + weight.failed < weight.rings / 2);
 });
 
 for (const env of environments) {

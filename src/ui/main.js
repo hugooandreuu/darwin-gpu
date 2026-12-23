@@ -32,20 +32,24 @@ const brainView = new BrainView($('brain'));
 // ── Sessions ────────────────────────────────────────────────────────────────
 
 let asked = 0; // the last laboratory asked for; older requests are dropped
+let fromPanel = 0; // the last one that the experiment panel asked for
+let dropped = 0; // the last one that the panel gave up on
+let files = 0; // the last file chosen
 
-/** Creates the laboratory of a challenge, replacing the one it had. False if something newer was asked meanwhile. */
-async function build(env, options = {}, weights = null) {
+/** Creates the laboratory of a challenge, replacing the one it had. False if it is no longer wanted, which `stale` may also say. */
+async function build(env, options = {}, weights = null, stale = () => false) {
   const mine = ++asked;
+  const late = () => mine !== asked || mine === dropped || stale();
   return betweenFrames(async () => {
-    if (mine !== asked) return false;
+    if (late()) return false;
     const lab = await Lab.create(device, env, { population: phone ? 4096 : 8192, ...options });
-    if (mine !== asked) {
+    if (late()) {
       lab.destroy();
       return false;
     }
     replace(env, lab, weights);
     return true;
-  });
+  }).catch(failed);
 }
 
 function replace(env, lab, weights) {
@@ -61,24 +65,38 @@ function replace(env, lab, weights) {
 
 function open(next) {
   session = next;
+  $('lab').inert = false;
   brainView.build(session.lab);
   seenAt = null;
   showAll();
 }
 
+/** What the experiment panel asks for: new brains, or null to give up on its own last request, and on nobody else's. */
+function rebuild(env, options) {
+  if (options) {
+    build(env, options);
+    fromPanel = asked;
+  } else dropped = fromPanel;
+}
+
+/** Changes when the best brain may be another one. A loaded one stays the best until a generation has been trained. */
+const versionOf = ({ lab }) => (lab.generation ? `${lab.generation} ${JSON.stringify(lab.rewards)}` : 'loaded');
+
 /** The best brain of a session so far. The loaded one counts until a generation has been trained. */
 async function champion(of) {
   const { lab, loaded } = of;
   if (!lab.generation) return loaded;
-  const key = `${lab.generation} ${JSON.stringify(lab.rewards)}`;
+  const key = versionOf(of);
   if (of.champion?.key !== key) of.champion = { key, brain: await lab.champion() };
   return of.champion.brain;
 }
 
 /** True if there is nothing to lose in a challenge, or the person agrees to lose it. */
 function mayErase(env) {
-  const n = sessions.get(env.id)?.lab.generation;
-  return !n || confirm(t('erase', { n: count(n), env: pick(env.title) }));
+  const known = sessions.get(env.id);
+  const n = known?.lab.generation;
+  if (!n && !known?.loaded) return true;
+  return confirm(n ? t('erase', { n: count(n), env: pick(env.title) }) : t('eraseLoaded', { env: pick(env.title) }));
 }
 
 // Anything that replaces or tests a laboratory runs between two frames, never during a step.
@@ -90,12 +108,11 @@ const betweenFrames = (work) => new Promise((done, fail) => jobs.push(() => work
 let pace = 16; // steps that fit in GPU_BUDGET on this GPU, learned on the way
 let owed = 0; // fraction of a step still to run, at slow speeds
 let drawnAt = 0;
-let seenAt = null; // "agent step" of the brain on screen
+let seenAt = null; // which brain is on screen, and from what moment
 let seenTime = 0;
 
 async function advance(elapsed) {
   const { lab, env, goal } = session;
-  stage.hurry = goal !== null || speed === 'max';
   if (!stage.hurry) {
     owed = Math.min(owed + (elapsed / 1000) * RATES[speed], pace);
     const steps = Math.floor(owed);
@@ -117,23 +134,21 @@ async function advance(elapsed) {
 
 async function look(now) {
   const { lab, camera } = session;
-  const key = () => `${camera.picked} ${lab.sim.step} ${lab.sim.live}`;
+  const key = () => `${camera.picked} ${lab.epoch} ${lab.sim.step} ${lab.sim.live}`;
   if (now - seenTime < 90 || seenAt === key()) return;
   seenTime = now;
-  let seen = await lab.inspect(camera.picked);
-  if (!seen && !playing) {
-    // The engine reports an agent on its next step: take one, even if paused.
-    if (await lab.tick(1)) showProgress();
-    seen = await lab.inspect(camera.picked);
-  }
-  if (!seen) return;
+  const asking = key();
+  const seen = await lab.inspect(camera.picked);
+  // The challenge or the agent may have changed while the GPU answered.
+  if (session.lab !== lab || asking !== key()) return;
   brainView.update(seen);
-  seenAt = key();
+  seenAt = asking;
 }
 
 async function frame(now, elapsed) {
   while (jobs.length) await jobs.shift()();
   if (!session) return;
+  stage.hurry = playing && (session.goal !== null || speed === 'max');
   if (playing) {
     const entry = await advance(elapsed);
     if (entry) {
@@ -144,7 +159,7 @@ async function frame(now, elapsed) {
   await look(now);
 
   // At full speed the world is a time-lapse; there is no point in drawing every blur.
-  const wait = !stage.hurry || !playing ? 0 : calm.matches ? 500 : 80;
+  const wait = !stage.hurry ? 0 : calm.matches ? 500 : 80;
   if (now - drawnAt >= wait) {
     stage.draw();
     drawnAt = now;
@@ -164,10 +179,7 @@ async function run() {
     try {
       await frame(now, Math.min(now - last, 100));
     } catch (error) {
-      // Losing the device breaks the read in progress, sometimes before the page hears about the loss.
-      const lost = await Promise.race([device.lost, new Promise((ok) => setTimeout(ok, 1000))]);
-      if (!lost) throw error;
-      return;
+      return void failed(error);
     }
     last = now;
   }
@@ -209,19 +221,20 @@ function showProgress() {
     ? t('statusLive', { g: count(generation), now: metricText(history.at(-1).metric), metric: pick(env.metric.label), first: metricText(history[0].metric) })
     : t(loaded ? 'statusLoaded' : 'statusStart');
   $('chart').setAttribute('aria-label', `${t('chart')}. ${$('status').textContent}`);
-  $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation || loaded ? 'mindBest' : 'mindFirst');
+  $('mind-title').textContent = camera.picked ? t('mindOther', { i: count(camera.picked + 1) }) : t(generation ? 'mindBest' : loaded ? 'mindLoaded' : 'mindFirst');
   const ready = generation > 0 || !!loaded;
-  for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || testing;
+  for (const id of ['test', 'save-json', 'save-onnx']) $(id).disabled = !ready || (testing && id !== 'test');
+  $('test').setAttribute('aria-disabled', testing); // not `disabled`, which would lose the keyboard focus
   $('test').textContent = t(testing ? 'testing' : 'test');
-  $('exam-note').textContent = !ready ? t('trainFirst') : scores && scores.generation !== generation ? t('examOld', { g: count(scores.generation) }) : t('examNote');
-  if (!$('pending').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
+  const old = scores && scores.version !== versionOf(session);
+  $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t(loaded ? 'examNoteLoaded' : 'examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
+  if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
   showChart();
 }
 
 function showAll() {
   const { env, lab } = session;
   translatePage();
-  $('language').textContent = t('switchLanguage');
   $('language').lang = language === 'es' ? 'en' : 'es';
   choice($('challenges'), environments.map((e) => ({ value: e.id, label: pick(e.title) })), env.id, (id) => {
     asked++;
@@ -231,12 +244,12 @@ function showAll() {
     else build(environments.find((e) => e.id === id));
   });
   choice($('speed'), Object.keys(RATES).map((id) => ({ value: id, label: t(id) })), speed, setSpeed);
-  $('blurb').textContent = `${t('intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
+  $('blurb').textContent = `${t(session.loaded ? 'introLoaded' : 'intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
   $('mind-note').textContent = t('mindNote');
   $('file-message').textContent = '';
   if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
   stage.controls();
-  showExperiment(session, (options) => build(env, { ...options, rewards: lab.rewards }));
+  showExperiment(session, (options) => rebuild(env, options && { ...options, rewards: lab.rewards }), showProgress);
   showResult($('result'), env, session.scores);
   showProgress();
 }
@@ -272,15 +285,17 @@ function toggleLesson() {
 }
 
 async function test() {
+  if (testing) return;
   testing = true;
   showProgress();
   const { env } = session;
   try {
     await betweenFrames(async () => {
       const tested = sessions.get(env.id); // by now it may be a new one
-      const brain = await champion(tested);
       const { lab } = tested;
-      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), generation: lab.generation };
+      const about = { generation: lab.generation, version: versionOf(tested) }; // the rewards may move meanwhile
+      const brain = await champion(tested);
+      if (brain) tested.scores = { ...(await lab.evaluate(brain, { without: lab.options.sensors })), ...about };
     });
   } finally {
     testing = false;
@@ -293,8 +308,9 @@ async function save(kind) {
   const { env } = session;
   const brain = await betweenFrames(async () => {
     const saved = sessions.get(env.id);
+    const rewards = { ...saved.lab.rewards }; // the ones that choose it: they may move meanwhile
     const best = await champion(saved);
-    return best && saved.lab.export(best);
+    return best && saved.lab.export(best, { rewards });
   });
   if (!brain) return;
   const name = `darwin-${env.id}-g${brain.meta.generations}.${kind}`;
@@ -305,13 +321,19 @@ async function save(kind) {
 
 async function load(file) {
   if (!file) return;
+  const [mine, before] = [++files, asked];
+  const stale = () => mine !== files; // another file was chosen
+  const late = () => stale() || before !== asked; // or something else was asked while it was being read
   let message;
   try {
-    const { env, options, weights } = readBrain(await file.text());
-    if (!mayErase(env) || !(await build(env, options, weights))) return;
+    const text = await file.text().catch(() => { throw new FileError('fileUnread'); });
+    if (late()) return;
+    const { env, options, weights } = readBrain(text);
+    if (!mayErase(env) || !(await build(env, options, weights, stale))) return;
     message = t('loaded');
   } catch (error) {
     if (!(error instanceof FileError)) throw error;
+    if (late()) return;
     message = t(error.message, { env: error.env && pick(error.env.title) });
   }
   $('file-message').textContent = message;
@@ -319,13 +341,15 @@ async function load(file) {
 
 async function toggleVideo() {
   if (video?.recorder?.state === 'recording') {
+    const { env } = video;
     const blob = await video.stop();
-    $('record').textContent = t('record');
-    download(blob, `darwin-${session.env.id}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
+    if (video.recorder.state !== 'recording') $('record').textContent = t('record'); // or there is already another one
+    download(blob, `darwin-${env}.${blob.type.includes('mp4') ? 'mp4' : 'webm'}`, blob.type);
     return;
   }
   if (!Video.supported()) return void ($('status').textContent = t('noVideo'));
   video ??= new Video(device, navigator.gpu.getPreferredCanvasFormat());
+  video.env = session.env.id; // the challenge on screen may be another one by the end
   video.start();
 }
 
@@ -347,16 +371,33 @@ function showProblem(kind) {
   $('lab').hidden = true;
   $('challenges').hidden = true;
   $('problem').hidden = false;
+  // Whoever cannot run it here at least sees what it is and takes the link to another device.
+  $('about').hidden = $('copy').hidden = kind !== 'noGpu';
+  $('reload').classList.toggle('main', kind !== 'noGpu');
   const show = () => {
     translatePage();
-    $('language').textContent = t('switchLanguage');
     $('problem-title').textContent = t(`${kind}Title`);
     $('problem-text').textContent = t(kind);
   };
   show();
   redraw = show;
 }
+/** Something broke for good: says so, unless it was the loss of the device, which has its own message. */
+async function failed(error) {
+  // Losing the device breaks whatever is in progress, sometimes before the page hears about the loss.
+  const lost = await Promise.race([device?.lost, new Promise((ok) => setTimeout(ok, 1000))]);
+  if (!lost) {
+    console.error(error);
+    showProblem('failed');
+  }
+  return false;
+}
+function showLoading() {
+  translatePage();
+  $('status').textContent = t('loading');
+}
 let redraw = () => {
+  if (!session) return showLoading();
   brainView.build(session.lab);
   seenAt = null;
   showAll();
@@ -367,9 +408,17 @@ $('language').onclick = () => {
   redraw();
 };
 $('reload').onclick = () => location.reload();
+$('copy').onclick = () =>
+  navigator.clipboard.writeText(location.href).then(
+    () => ($('copy').textContent = t('copied')),
+    () => prompt(t('copy'), location.href), // some browsers inside other apps do not allow it
+  );
 $('train').onclick = toggleLesson;
 $('play').onclick = () => setPlaying(!playing);
-$('step').onclick = () => betweenFrames(() => session.lab.tick(1)).then((entry) => entry && showProgress());
+$('step').onclick = () => {
+  const { env } = session; // by the time it runs, another one may be on screen
+  betweenFrames(() => sessions.get(env.id).lab.tick(1)).then((entry) => entry && showProgress());
+};
 $('restart').onclick = () => {
   const { env } = session;
   if (!mayErase(env)) return;
@@ -395,6 +444,7 @@ async function start() {
   device = await adapter?.requestDevice().catch(() => null);
   if (!device) return showProblem('noGpu');
   device.lost.then(() => showProblem('lost'));
+  device.onuncapturederror = ({ error }) => failed(error); // running out of memory, for one, does not throw
 
   stage = new Stage({ current: () => session, onPick: () => showProgress(), onPause: () => setPlaying(!playing) });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
@@ -402,5 +452,9 @@ async function start() {
   build(environments[0]);
   await run();
 }
-translatePage();
-start();
+addEventListener('unhandledrejection', (e) => {
+  e.preventDefault(); // `failed` tells it, and to the person too
+  failed(e.reason);
+});
+showLoading();
+start().catch(failed);

@@ -19,6 +19,10 @@ const texts = {
     es: '{n} cerebros empiezan sin saber nada. Los mejores tienen crías casi iguales a ellos, y así generación tras generación.',
     en: '{n} brains start out knowing nothing. The best ones have offspring almost like them, generation after generation.',
   },
+  introLoaded: {
+    es: '{n} cerebros parten del que has cargado. Los mejores tienen crías casi iguales a ellos, y así generación tras generación.',
+    en: '{n} brains start from the one you loaded. The best ones have offspring almost like them, generation after generation.',
+  },
   tools: { es: 'Qué hace el puntero', en: 'What the pointer does' },
   look: { es: 'Mirar', en: 'Look' },
   zoom: { es: 'Zoom', en: 'Zoom' },
@@ -41,6 +45,7 @@ const texts = {
   recording: { es: 'Parar y descargar ({s} s)', en: 'Stop and download ({s} s)' },
   noVideo: { es: 'Este navegador no puede grabar vídeo.', en: 'This browser cannot record video.' },
 
+  loading: { es: 'Preparando el mundo…', en: 'Getting the world ready…' },
   statusStart: {
     es: 'Generación 0: actúan al azar. Pulsa «Entrenar» y mira la curva.',
     en: 'Generation 0: they act at random. Press “Train” and watch the curve.',
@@ -80,7 +85,8 @@ const texts = {
   undo: { es: 'Dejarlo como estaba', en: 'Leave it as it was' },
   needOne: { es: 'Necesita al menos un sentido y una acción.', en: 'It needs at least one sense and one action.' },
 
-  mindBest: { es: 'El cerebro de la mejor IA', en: 'The best AI’s brain' },
+  mindBest: { es: 'El cerebro de la mejor de la última generación', en: 'The brain of the last generation’s best' },
+  mindLoaded: { es: 'El cerebro que has cargado', en: 'The brain you loaded' },
   mindFirst: { es: 'Un cerebro al azar', en: 'A random brain' },
   mindOther: { es: 'El cerebro de la IA nº {i}', en: 'The brain of AI no. {i}' },
   mindNote: { es: 'Lo que nota, piensa y hace ahora mismo. Toca otra en el mundo para ver la suya.', en: 'What it notices, thinks and does right now. Tap another one in the world to see theirs.' },
@@ -89,13 +95,16 @@ const texts = {
   minus: { es: 'valor negativo', en: 'negative value' },
 
   exam: { es: 'El examen', en: 'The exam' },
-  examNote: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains. Then each sense is blocked in turn.' },
+  examNote: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar y contra la mejor de la primera generación. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains and against the best of the first generation. Then each sense is blocked in turn.' },
+  examNoteLoaded: { es: 'La mejor IA, en mundos que nunca ha visto, contra cerebros al azar. Luego se le tapa cada sentido.', en: 'The best AI, in worlds it has never seen, against random brains. Then each sense is blocked in turn.' },
   test: { es: 'Probar mi IA', en: 'Test my AI' },
   testing: { es: 'Probando…', en: 'Testing…' },
   trainFirst: { es: 'Entrena una generación y podrás examinar a la mejor IA.', en: 'Train one generation and you can test the best AI.' },
   examOld: { es: 'Este resultado es de la generación {g}. Vuelve a probarla para ver cómo va ahora.', en: 'This result is from generation {g}. Test it again to see how it does now.' },
+  examRewards: { es: 'Has cambiado los premios después de este resultado, y la mejor puede ser otra. Vuelve a probarla.', en: 'You changed the rewards after this result, and the best one may be another. Test it again.' },
   yours: { es: 'Tu IA', en: 'Your AI' },
   random: { es: 'Al azar', en: 'Random' },
+  firstBest: { es: 'La mejor de la primera', en: 'Best of the first' },
   without: { es: 'Sin «{s}»', en: 'Without “{s}”' },
   measured: { es: 'Se mide en {metric}, premies lo que premies.', en: 'Measured in {metric}, whatever you reward.' },
   verdictWorse: {
@@ -110,13 +119,17 @@ const texts = {
     es: 'Tu IA supera al azar, pero por poco: {a} {metric} frente a {b}. Entrena más.',
     en: 'Your AI beats chance, but only just: {a} {metric} against {b}. Train more.',
   },
-  verdictTimes: {
-    es: 'Tu IA ha aprendido: {a} {metric}, {x} veces más que al azar ({b}).',
-    en: 'Your AI has learned: {a} {metric}, {x} times as many as chance ({b}).',
+  verdictBeats: {
+    es: 'Tu IA supera al azar: {a} {metric} frente a {b}.',
+    en: 'Your AI beats chance: {a} {metric} against {b}.',
   },
-  verdictBetter: {
-    es: 'Tu IA ha aprendido: {a} {metric} frente a {b} al azar.',
-    en: 'Your AI has learned: {a} {metric} against {b} by chance.',
+  verdictLearned: {
+    es: 'Tu IA ha aprendido: {a} {metric}. Al azar son {b}, y la mejor de la primera generación sacaba {f}.',
+    en: 'Your AI has learned: {a} {metric}. Chance gets {b}, and the best of the first generation got {f}.',
+  },
+  verdictChosen: {
+    es: 'Tu IA supera al azar: {a} {metric} frente a {b}. Pero la mejor de la primera generación ya sacaba {f}: evolucionar ha añadido poco.',
+    en: 'Your AI beats chance: {a} {metric} against {b}. But the best of the first generation already got {f}: evolving has added little.',
   },
   needs: { es: 'Lo que más usa es «{s}»: sin eso baja a {v}.', en: 'It relies most on “{s}”: without it, it drops to {v}.' },
   needsNone: { es: 'Ningún sentido le resulta imprescindible: quitarle uno apenas cambia nada.', en: 'No single sense is essential: blocking one barely changes anything.' },
@@ -125,10 +138,12 @@ const texts = {
   keep: { es: 'Llévatela', en: 'Take it with you' },
   keepNote: { es: 'JSON para volver a cargarla aquí; ONNX para usarla en tus programas.', en: 'JSON to load it back here; ONNX to use it in your own programs.' },
   erase: { es: 'Se borrarán las {n} generaciones entrenadas de «{env}». ¿Seguir?', en: 'The {n} generations trained in “{env}” will be erased. Go on?' },
+  eraseLoaded: { es: 'Se quitará el cerebro que has cargado en «{env}». ¿Seguir?', en: 'The brain you loaded in “{env}” will be removed. Go on?' },
   load: { es: 'Cargar un JSON', en: 'Load a JSON' },
   saved: { es: 'Descargado: {f}', en: 'Downloaded: {f}' },
   loaded: { es: 'Cargado. Todos parten de ese cerebro: pruébalo o sigue entrenando.', en: 'Loaded. Everybody starts from that brain: test it or keep training.' },
   fileBroken: { es: 'Ese archivo no es un cerebro de Darwin GPU, o está dañado.', en: 'That file is not a Darwin GPU brain, or it is damaged.' },
+  fileUnread: { es: 'No se ha podido leer ese archivo. ¿Se ha movido o borrado? Vuelve a elegirlo.', en: 'That file could not be read. Was it moved or deleted? Choose it again.' },
   fileOther: { es: 'Ese cerebro es de un reto que aquí no existe.', en: 'That brain belongs to a challenge that does not exist here.' },
   fileMismatch: { es: 'Ese cerebro no encaja con el reto «{env}»: sus sentidos, acciones o tamaño no coinciden.', en: 'That brain does not fit “{env}”: its senses, actions or size do not match.' },
 
@@ -136,6 +151,18 @@ const texts = {
   noGpu: {
     es: 'Darwin GPU entrena dentro de tu gráfica con WebGPU. Ábrelo en Chrome o Edge al día, en Safari 26 o en un ordenador. Si ya usas uno de ellos, activa la aceleración por hardware en los ajustes y reinicia el navegador.',
     en: 'Darwin GPU trains inside your graphics card using WebGPU. Open it in an up-to-date Chrome or Edge, in Safari 26, or on a computer. If you already use one of them, turn on hardware acceleration in its settings and restart it.',
+  },
+  about: {
+    es: 'Miles de drones que han aprendido solos a cruzar un circuito de aros. Tú eliges qué percibe la IA y qué se le premia, la ves aprender y te llevas la mejor.',
+    en: 'Thousands of drones that taught themselves to fly through a circuit of rings. You choose what the AI senses and what gets rewarded, watch it learn and take the best one with you.',
+  },
+  aboutImage: { es: 'Drones cruzando aros en un mundo en 3D', en: 'Drones flying through rings in a 3D world' },
+  copy: { es: 'Copiar el enlace', en: 'Copy the link' },
+  copied: { es: 'Enlace copiado', en: 'Link copied' },
+  failedTitle: { es: 'El laboratorio no ha podido arrancar', en: 'The laboratory could not start' },
+  failed: {
+    es: 'La gráfica ha dado un error. Cierra otras pestañas o programas que la estén usando y recarga la página. Lo entrenado aquí no se puede recuperar.',
+    en: 'The graphics card returned an error. Close other tabs or programs that are using it and reload the page. What you trained here cannot be recovered.',
   },
   lostTitle: { es: 'Se ha perdido la conexión con la gráfica', en: 'The connection to the graphics card was lost' },
   lost: {

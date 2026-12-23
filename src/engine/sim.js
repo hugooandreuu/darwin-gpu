@@ -2,10 +2,11 @@
 import { weightCount } from './net.js';
 import { shapeFor, simWGSL, stateLayout, sensorLayout, mutateWGSL } from './codegen.js';
 
-const U = GPUBufferUsage;
-const STORAGE = U.STORAGE | U.COPY_DST | U.COPY_SRC;
 const SLOT = 256; // uniform offset alignment
 const MAX_BATCH = 128; // steps per submit: keeps slow GPUs responsive
+
+/** What a run is for. Each one has its own starts, and outside training every agent gets a different one. */
+export const PHASE = { train: 0, choose: 1, exam: 2 };
 
 export class Sim {
   /** @param choice {population, hidden, sensors:[id], actions:[id]} */
@@ -25,10 +26,11 @@ export class Sim {
     this.layout = stateLayout(env.state);
     this.step = 0;
     this.seed = 1;
-    this.vary = false;
+    this.phase = PHASE.train;
     this.mask = 0;
-    this.probe = 0;
 
+    const U = GPUBufferUsage; // not at the top of the file: browsers without WebGPU do not have it
+    const STORAGE = U.STORAGE | U.COPY_DST | U.COPY_SRC;
     const buf = (size, usage = STORAGE) => device.createBuffer({ size: Math.ceil(size / 4) * 4, usage });
     this.infoSize = this.n + sensorLayout(env).size + env.actions.length;
     this.buffers = {
@@ -68,8 +70,8 @@ export class Sim {
       device.createComputePipelineAsync({ layout: l, compute: { module: m, entryPoint } });
 
     const passes = env.world ?? [];
-    const [init, act, ...rest] = await Promise.all([make('init'), make('act'), ...passes.map((w) => make(w.entry))]);
-    this.pipes = { init, act };
+    const [init, act, look, ...rest] = await Promise.all([make('init'), make('act'), make('look'), ...passes.map((w) => make(w.entry))]);
+    this.pipes = { init, act, look };
     this.world = passes.map((w, i) => ({ pipe: rest[i], size: w.dispatch ?? [Math.ceil(this.n / 64)] }));
 
     const res = (buffer, size) => ({ buffer, ...(size && { size }) });
@@ -100,16 +102,16 @@ export class Sim {
     );
   }
 
-  #params(count) {
+  #params(count, step = this.step, probe = 0) {
     const data = new Uint32Array((SLOT / 4) * count);
     for (let k = 0; k < count; k++)
-      data.set([this.step + k, this.seed, this.mask, this.n, this.probe, +this.vary], (k * SLOT) / 4);
+      data.set([step + k, this.seed, this.mask, this.n, probe, this.phase], (k * SLOT) / 4);
     this.device.queue.writeBuffer(this.buffers.params, 0, data);
   }
 
   /** Puts every agent at its start, with no rewards, and empties the world unless told to keep it. */
-  reset({ seed = this.seed, vary = false, keepWorld = false } = {}) {
-    Object.assign(this, { seed: seed >>> 0, vary });
+  reset({ seed = this.seed, phase = PHASE.train, keepWorld = false } = {}) {
+    Object.assign(this, { seed: seed >>> 0, phase });
     if (!keepWorld) this.step = 0;
     this.#params(1);
     const enc = this.device.createCommandEncoder();
@@ -147,6 +149,20 @@ export class Sim {
     }
   }
 
+  /** What agent `i` senses and answers where it is now, without moving anybody: [observation, actions]. */
+  async look(i) {
+    this.#params(1, Math.max(0, this.step - 1), i); // the world as the last step left it
+    const enc = this.device.createCommandEncoder();
+    const pass = enc.beginComputePass();
+    pass.setPipeline(this.pipes.look);
+    pass.setBindGroup(0, this.groups[this.live], [0]);
+    pass.setBindGroup(1, this.worldGroup);
+    pass.dispatchWorkgroups(1);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+    return new Float32Array(await this.read(this.buffers.info, this.n * 4));
+  }
+
   /** Replaces the population with the children described by `parents` (see select.js). */
   breed(parents, { rate, sigma }, seed) {
     const { device, buffers: b } = this;
@@ -176,7 +192,7 @@ export class Sim {
   }
 
   async read(buffer, offset = 0, size = buffer.size - offset) {
-    const copy = this.device.createBuffer({ size, usage: U.MAP_READ | U.COPY_DST });
+    const copy = this.device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
     const enc = this.device.createCommandEncoder();
     enc.copyBufferToBuffer(buffer, offset, copy, 0, size);
     this.device.queue.submit([enc.finish()]);

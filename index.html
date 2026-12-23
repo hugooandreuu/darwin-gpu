@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Darwin GPU</title>
 <meta name="description" content="Cría tu propia IA: miles de redes neuronales pequeñas evolucionan en tu gráfica, dentro del navegador.">
+<meta property="og:title" content="Darwin GPU: raise your own AI in the browser">
+<meta property="og:description" content="Thousands of tiny neural networks evolve on your graphics card. Choose what they sense and what gets rewarded, watch them learn and take the best one with you.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#241d18">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16C12 14 14 5 22 5a9 11 0 0 1 0 22C14 27 12 18 2 16Z' fill='%23ff7a1f'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="src/ui/style.css">
@@ -14,10 +19,10 @@
 <header>
   <h1>Darwin GPU</h1>
   <div id="challenges" class="tabs" role="group" data-label="challenge"></div>
-  <button id="language" class="quiet"></button>
+  <button id="language" class="quiet" data-t="switchLanguage"></button>
 </header>
 
-<main id="lab">
+<main id="lab" inert>
   <section id="stage" data-label="world">
     <p id="blurb"></p>
     <div id="world">
@@ -43,7 +48,7 @@
   </section>
 
   <section id="experiment">
-    <h2 data-t="experiment"></h2>
+    <h2 id="experiment-title" tabindex="-1" data-t="experiment"></h2>
     <div id="pending" hidden>
       <p id="pending-text"></p>
       <button id="apply" class="main" data-t="apply"></button>
@@ -81,7 +86,14 @@
 <main id="problem" hidden>
   <h2 id="problem-title"></h2>
   <p id="problem-text"></p>
-  <button id="reload" class="main" data-t="reload"></button>
+  <div class="row">
+    <button id="copy" class="main" data-t="copy"></button>
+    <button id="reload" class="main" data-t="reload"></button>
+  </div>
+  <figure id="about">
+    <img src="assets/preview.jpg" width="1200" height="630" loading="lazy" data-label="aboutImage">
+    <figcaption data-t="about"></figcaption>
+  </figure>
 </main>
 <noscript>Darwin GPU necesita JavaScript. / Darwin GPU needs JavaScript.</noscript>
 </body>

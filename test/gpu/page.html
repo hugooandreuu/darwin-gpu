@@ -4,6 +4,7 @@
 <script type="module">
 import { environments } from '../../src/envs/index.js';
 import { Lab } from '../../src/engine/lab.js';
+import { fromJSON } from '../../src/engine/net.js';
 
 const q = new URLSearchParams(location.search);
 const out = { failed: [] };
@@ -23,9 +24,11 @@ try {
       const lab = await Lab.create(device, env, { seed });
 
       // The shader and the CPU version of the network must agree.
-      check((await lab.inspect(5)) === null, `${env.id}: inspect answered before the first step`);
       await lab.tick(10);
+      const before = await lab.sim.read(lab.sim.buffers.state);
       const seen = await lab.inspect(5);
+      const after = new Uint32Array(await lab.sim.read(lab.sim.buffers.state));
+      check(lab.sim.step === 10 && new Uint32Array(before).every((v, i) => v === after[i]), `${env.id}: looking at an agent moved the world`);
       const gap = Math.max(...seen.output.map((v, i) => Math.abs(v - seen.gpuOutput[i])));
       check(gap < 1e-3, `${env.id}: CPU and GPU networks disagree by ${gap}`);
 
@@ -40,8 +43,77 @@ try {
       r.testSeconds = +((performance.now() - t1) / 1000).toFixed(1);
       r.champion = +e.champion.toFixed(2);
       r.random = +e.random.toFixed(2);
+      r.bestOfFirst = +e.first.toFixed(2);
       r.without = Object.entries(e.without).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(', ');
-      check(e.champion > e.random * 1.5 + 0.01, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+      const { margin } = env.metric;
+      check(e.champion - e.random >= margin, `${env.id}, seed ${seed}: the champion does not beat random brains`);
+      check(e.champion > e.first, `${env.id}, seed ${seed}: evolving adds nothing to choosing among random brains`);
+      check(e.champion - Math.min(...Object.values(e.without)) >= margin, `${env.id}, seed ${seed}: blocking its senses changes nothing`);
+
+      // The rewards of the moment have no say in the comparison.
+      const chosen = { ...lab.rewards };
+      Object.keys(lab.rewards).forEach((k) => (lab.rewards[k] = 0));
+      const { first: again } = await lab.evaluate(brain);
+      Object.assign(lab.rewards, chosen);
+      check(Math.abs(again - e.first) <= (env.world ? margin / 2 : 0), `${env.id}, seed ${seed}: the rewards change the best of the first generation (${e.first} and ${again})`);
+      check((await lab.evaluate(brain.slice())).first === null, `${env.id}, seed ${seed}: a brain of unknown ancestor is compared all the same`);
+
+      // Nobody learns by moving the rewards: these champions are brains of the first generation, untouched.
+      const moved = await Lab.create(device, env, { seed });
+      const usual = { ...moved.rewards };
+      const none = Object.fromEntries(Object.keys(usual).map((k) => [k, 0]));
+      for (const [name, exam, ...played] of [
+        ['zero in the exam', none, usual],
+        ['zero in the first generation', usual, none],
+        ['zero in the second generation', usual, usual, none],
+        ['always zero', none, none, none],
+      ]) {
+        moved.restart();
+        for (const rewards of played) {
+          Object.assign(moved.rewards, rewards);
+          await moved.tick(1e9);
+        }
+        Object.assign(moved.rewards, exam);
+        const { champion, first } = await moved.evaluate(await moved.champion());
+        check(champion <= first, `${env.id}, seed ${seed}, rewards ${name}: a brain nobody evolved beats the first generation (${champion} and ${first})`);
+      }
+      // Nor by choosing for longer: two generations of this small brain hardly change an ancestor that was already good.
+      if (env.id === 'creatures') {
+        const small = await Lab.create(device, env, { seed: 2, population: 4096, hidden: 4, sensors: ['smellFood', 'wall'], actions: ['turn'] });
+        while (small.generation < 2) await small.tick(1e9);
+        const { champion, first } = await small.evaluate(await small.champion());
+        check(champion - first < margin, `${env.id}: choosing twice passes for learning (${champion} and ${first})`);
+        small.destroy();
+      }
+      const going = moved.evaluate(await moved.champion());
+      moved.restart();
+      check(Number.isFinite((await going).first), `${env.id}: starting over in the middle of an exam breaks it`);
+      const cut = moved.evaluate(brain).then(() => false, () => true);
+      moved.destroy();
+      check(await cut, `${env.id}: an exam of a destroyed laboratory gives a result`);
+      const gone = await Lab.create(device, env, { seed });
+      gone.destroy();
+      check((await gone.evaluate(brain).then(() => false, () => true)) && !gone.tester, `${env.id}: a destroyed laboratory builds another world`);
+
+      // The exam must not repeat a start used for training or choosing: the phase goes in the top two bits of its seed.
+      const { at, stride } = lab.sim.layout;
+      if ('course' in at) {
+        const phases = async (sim) => {
+          const state = new Uint32Array(await sim.read(sim.buffers.state));
+          return [...new Set(Array.from({ length: sim.n }, (_, i) => state[(i * stride + at.course) / 4] >>> 30))].join();
+        };
+        check((await phases(lab.sim)) === '0' && (await phases(await lab.tester)) === '2', `${env.id}: training and exam share starts`);
+        await lab.champion();
+        check((await phases(await lab.tester)) === '1', `${env.id}: choosing shares starts with training or the exam`);
+      }
+
+      // Same seed, same history. In a shared world the GPU decides who eats first.
+      if (!env.world) {
+        const twin = await Lab.create(device, env, { seed });
+        while (twin.generation < 5) await twin.tick(1e9);
+        check(JSON.stringify(twin.history) === JSON.stringify(lab.history.slice(0, 5)), `${env.id}, seed ${seed}: not repeatable`);
+        twin.destroy();
+      }
 
       // Same brain everywhere, same start: a new generation must not favour any slot.
       if (!env.world) {
@@ -54,6 +126,16 @@ try {
         check(totals.every((v, i) => v === totals[i % terms]), `${env.id}: identical brains scored differently`);
       }
 
+      // The largest weights that a file may bring still give an answer.
+      lab.sim.setWeights(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
+      check((await lab.inspect(5)).gpuOutput.every((v) => Math.abs(v) <= 1), `${env.id}: large weights overflow`);
+      // And the page can read again what it saves after evolving them.
+      lab.startFrom(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
+      await lab.tick(1e9);
+      const grown = new Float32Array(await lab.sim.read(lab.sim.weights));
+      check(grown.every((w) => Math.abs(w) <= 1000), `${env.id}: evolving makes weights that no file may bring`);
+      fromJSON(JSON.parse(JSON.stringify(lab.export(await lab.champion()))));
+
       // Overlapping calls: only one closes the generation, and a restart cancels it.
       lab.restart();
       const both = await Promise.all([lab.tick(1e9), lab.tick(1e9)]);
@@ -64,6 +146,7 @@ try {
       if (env.paint) lab.paint(100, 100, 8, 3);
       await lab.tick(1e9);
       check(lab.generation === 1, `${env.id}: stuck after a restart`);
+      check((await lab.evaluate(await lab.champion())).first === null, `${env.id}: children of a given brain pass for random ones`);
       lab.destroy();
     }
   }

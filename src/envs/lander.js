@@ -48,7 +48,7 @@ fn env_sense(i:u32,s:S)->Obs{
 }
 fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   var q=*s; q.thrust=0.5*(a[0]+1.0); q.age+=1.0;
-  q.spin=q.spin*0.98+0.002*a[1]; q.tilt+=q.spin;
+  q.spin=q.spin*0.98+0.002*a[1]; q.tilt+=q.spin; q.tilt=atan2(sin(q.tilt),cos(q.tilt));
   q.vel+=vec2f(-sin(q.tilt),cos(q.tilt))*0.001*q.thrust-vec2f(0.0,0.0004);
   q.pos+=q.vel; *s=q;
   (*r)[4]=q.thrust*0.01;
