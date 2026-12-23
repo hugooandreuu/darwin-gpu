@@ -22,11 +22,11 @@ What we saw in six runs per challenge (seeds 1 to 6) with the default settings, 
 
 | Challenge | Champion | Best of the first generation | Random brains | Same champion with one sense blocked |
 |---|---|---|---|---|
-| Creatures: meals each | 66–74 | 63–70 | 17 | 22–27 (smell of food) |
-| Rocket: good landings | 94–98% | 0–7% | 0% | 0% (velocity) |
+| Creatures: meals each | 67–72 | 63–67 | 17 | 21–28 (smell of food) |
+| Rocket: good landings | 94–98% | 1–7% | 0% | 0% (velocity) |
 | Racing drone, in 3D: rings in a row | 4.5–9.7 | 0.3–0.6 | 0 | 0–0.2 (view of the next ring) |
 
-The best of the first generation is a random brain nobody has evolved, chosen among 8,192 by what the table measures, whatever you reward. The one the champion descends from always takes part. The rocket and the drone do learn: no random brain comes close. The creatures learn little: some random brains are already good at eating, and evolving them added between 3 and 10 meals in 15 runs. An earlier version had one run where it added none; if that happens, `npm run test:gpu` fails and says so. Most of the distance to 17 comes from choosing well. The page says "has learned" from 5 meals on, so with creatures it depends on the run.
+The best of the first generation is a random brain nobody has evolved, chosen among 8,192 by what the table measures, whatever you reward. If the one the champion descends from does better in the exam, it takes that place. The rocket and the drone do learn: no random brain comes close. The creatures learn little: some random brains are already good at eating, and evolving them added between 2 and 8 meals in 21 runs. An earlier version had one run where it added none; if that happens, `npm run test:gpu` fails and says so. Most of the distance to 17 comes from choosing well. The page says "has learned" from 5 meals on, so with creatures it depends on the run.
 
 Blocking a sense means feeding it zeros, which the network may never have met in training. So the last column shows that the champion depends on that sense, not how well one trained without it would do. It is one example per challenge: the rocket and the drone also fall close to zero without some of the others.
 
@@ -46,7 +46,7 @@ Every agent has a network with one hidden layer (110 to 244 weights by default).
 2. The CPU ranks them. The best 1% survive untouched and the best 10% have children.
 3. The GPU copies and mutates the brains, and everybody starts again from a new place.
 
-A good score can be luck, or come from living off the others. So the champion is chosen among 16 finalists, each one in a new world full of its own copies, and the final test uses other worlds again. The best of the first generation goes through the same test, but it is chosen by what the challenge measures and not by your rewards: otherwise, moving them could make it look worse than it was. The ancestor of your champion is always among its finalists, so an AI that does no better than the brain it came from has not learned. Only an AI that beats it clearly is said to have learned. If you start from a brain you loaded, there is no such comparison: its first generation is already evolved. Switching off one sense at a time shows which ones it really uses.
+A good score can be luck, or come from living off the others. So the champion is chosen among 16 finalists, each one in a new world full of its own copies, and the final test uses other worlds again. The best of the first generation goes through the same test, but it is chosen by what the challenge measures and not by your rewards: otherwise, moving them could make it look worse than it was. The ancestor of your champion takes the same test, and the higher of the two is the one to beat, so an AI that does no better than the brain it came from has not learned. Only an AI that beats it clearly is said to have learned. If you start from a brain you loaded, there is no such comparison: its first generation is already evolved. Switching off one sense at a time shows which ones it really uses.
 
 | Folder | What it does |
 |---|---|

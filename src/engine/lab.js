@@ -154,30 +154,28 @@ export class Lab {
   /** The best brain found so far. */
   async champion(rewards = { ...this.rewards }) {
     if (!this.top) throw new Error('Finish at least one generation first');
-    const { sim, top, roots } = this;
+    const { sim, top, roots, untaught } = this;
     const brains = new Float32Array(await sim.read(sim.weights, 0, Math.min(FINALISTS, top) * sim.W * 4));
     const best = await this.#choose(brains, (totals) => fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / sim.n);
     const brain = brains.slice(best * sim.W, (best + 1) * sim.W);
-    this.#ancestors.set(brain, roots[best]);
+    if (untaught) this.#ancestors.set(brain, roots[best]);
     return brain;
   }
 
   /**
-   * The best brain of the first generation at what the metric counts: how far choosing gets without evolving.
+   * Which brain of the first generation is the best at what the metric counts: how far choosing gets without evolving.
    * It ignores the rewards of the person, which can move at any time: a badly chosen one would make any brain
    * look as if it had learned. The usual rewards also propose finalists, because the metric alone may tie.
-   * And the `ancestor` of the one in the exam is always a finalist: whoever does no better than it has not learned.
-   * @param founders what each brain of the first generation collected; the brains come back from their seed
+   * @param founders what each brain of the first generation collected
+   * @param at (i) => its brain
    */
-  async #bestOfFirst(founders, ancestor) {
+  async #bestOfFirst(founders, at) {
     const { terms, env } = this;
-    const { n, W } = this.sim;
-    const brains = this.randomBrains(n, this.options.seed);
-    const at = (i) => brains.subarray(i * W, (i + 1) * W);
+    const { n } = this.sim;
     const usual = Object.fromEntries(env.rewards.map((r) => [r.id, r.weight]));
     const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), 1));
-    const finalists = [...new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]).concat(ancestor ?? []))];
-    return at(finalists[await this.#choose(Float32Array.from(finalists.flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n))]);
+    const finalists = [...new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]))];
+    return finalists[await this.#choose(Float32Array.from(finalists.flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n))];
   }
 
   /**
@@ -198,10 +196,13 @@ export class Lab {
   /**
    * Scores a brain in worlds never used for training, against random ones and against the best of the
    * first generation: beating chance may take no learning, only thousands to choose from.
+   * The brain it descends from takes the same exam, and counts as that best one if it does better:
+   * whoever adds nothing to its own ancestor has not learned.
    * `without` lists sensors to switch off, to see how much the brain relies on them.
+   * @param brain as `champion` returned it: a copy has no known ancestor
    * @returns {{champion:number, random:number, first:number|null, without:Object<string,number>}} in the
-   *   environment's metric. `first` is null before the first generation ends, or if it
-   *   already descended from a given brain.
+   *   environment's metric. `first` is null when there is no fair comparison: the ancestor of the
+   *   brain is not known, or the first generation already descended from a given one.
    */
   async evaluate(brain, { worlds = 3, without = [] } = {}) {
     const { founders } = this; // a restart in the middle forgets them
@@ -211,12 +212,18 @@ export class Lab {
         total += this.env.metric.of(this.#sum(await this.#trial(weights, PHASE.exam, EVAL_SEED + w, mask)), this.sim.n);
       return total / worlds;
     };
-    const out = {
-      champion: await run(brain),
-      random: await run(this.randomBrains(this.sim.n, EVAL_SEED)),
-      first: founders && (await run(await this.#bestOfFirst(founders, this.#ancestors.get(brain)))),
-      without: {},
-    };
+    const ancestor = this.#ancestors.get(brain);
+    const out = { champion: await run(brain), random: await run(this.randomBrains(this.sim.n, EVAL_SEED)), first: null, without: {} };
+    if (founders && ancestor !== undefined) {
+      const { n, W } = this.sim;
+      const brains = this.randomBrains(n, this.options.seed); // they come back from their seed
+      const at = (i) => brains.subarray(i * W, (i + 1) * W);
+      // An untouched brain keeps its score: where the GPU decides who eats first, a second exam could differ.
+      const exam = (i) => (at(i).every((w, k) => w === brain[k]) ? out.champion : run(at(i)));
+      const best = await this.#bestOfFirst(founders, at);
+      out.first = await exam(best);
+      if (ancestor !== best) out.first = Math.max(out.first, await exam(ancestor));
+    }
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));
     return out;
   }

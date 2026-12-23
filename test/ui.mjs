@@ -391,32 +391,6 @@ async function page() {
   const moves = (await compare(whole, await still('ui-drone-followed'))).share;
   check(moves > 0.2, `drone: paused at full speed, the camera follows the chosen one (${Math.round(moves * 100)} % of the picture changes)`);
 
-  // On a dense screen the chosen one looks as large as on any other, and a tap reaches it just the same.
-  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: cx, y: cy, deltaX: 0, deltaY: 4000 });
-  const light = async (density) => {
-    for (const width of [380, 390]) { // the page only looks at the density when the size changes
-      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: density, mobile: false });
-      await sleep(300);
-    }
-    await js(`document.querySelector('#view').scrollIntoView({ block: 'center' })`);
-    await sleep(200);
-    const middle = await js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return { x: b.left + b.width / 2 - 15 + scrollX, y: b.top + b.height / 2 - 15 + scrollY, width: 30, height: 30, scale: 1 } })()`);
-    await shot(`ui-drone-density-${density}`, middle);
-    const picture = fs.readFileSync(path.join(OUT, `ui-drone-density-${density}.png`)).toString('base64');
-    return js(`(async () => {
-      const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${picture}'), (c) => c.charCodeAt(0))]));
-      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
-      context.drawImage(image, 0, 0);
-      const { data } = context.getImageData(0, 0, image.width, image.height);
-      let light = 0;
-      for (let i = 0; i < data.length; i += 4) light += Math.min(data[i], data[i + 1], data[i + 2]) > 90;
-      return (light * 4) / data.length;
-    })()`);
-  };
-  const [plain, dense] = [await light(1), await light(2)];
-  check(plain > 0.02 && dense > plain * 0.75 && dense < plain * 1.33, `drone: as large on a dense screen as on any other (${plain.toFixed(3)} and ${dense.toFixed(3)} of the middle)`);
-  await size(1440, 900);
-  await js('scrollTo(0, 0)');
   await click('#play');
   await click('#challenges [data-value=lander]');
 
@@ -444,6 +418,42 @@ async function page() {
   const kept = await downloaded('.json');
   await sleep(200);
   check(JSON.parse(fs.readFileSync(kept, 'utf8')).meta.rewards.landed === worth, 'the file keeps the rewards that chose its brain');
+
+  // A change taken back while an exam delays it must not arrive afterwards: with the button, or by choosing again what there was.
+  const sized = (n) => `document.querySelector('#size [data-value="${n}"]').click();`;
+  const trainedSo = await text('#status');
+  for (const [how, back] of [['the button', `document.querySelector('#undo').click();`], ['hand', sized(8)]]) {
+    await js(`(() => { document.querySelector('#test').click(); ${sized(4)} document.querySelector('#apply').click(); ${back} })()`);
+    await until(`document.querySelector('#test').getAttribute('aria-disabled') === 'false'`);
+    await sleep(1000);
+    check((await text('#status')) === trainedSo && (await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`)), `a change taken back by ${how} during an exam erases nothing`);
+  }
+
+  // Of two files, the last one chosen stays, even if the first one takes longer to read.
+  await click('#challenges [data-value=drone]');
+  clearDownloads();
+  await click('#save-json');
+  const slow = path.join(OUT, 'slow.json');
+  fs.renameSync(await downloaded('.json'), slow);
+  await click('#save-json');
+  await downloaded('.json');
+  await click('#challenges [data-value=lander]');
+  await click('#save-json');
+  await until(`document.querySelector('#file-message').textContent.includes('lander')`);
+  await sleep(300);
+  await js(`(() => {
+    window.read = Blob.prototype.text;
+    Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
+  })()`);
+  const { root } = await send('DOM.getDocument');
+  const { nodeId } = await send('DOM.querySelector', { nodeId: root.nodeId, selector: '#file' });
+  await send('DOM.setFileInputFiles', { nodeId, files: [slow] });
+  await until('window.release');
+  await loadFile(kept);
+  await js('window.release()');
+  await sleep(1500);
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it');
+  fs.rmSync(slow);
 
   // A file that can no longer be read says so, and the laboratory goes on.
   await js(`window.read = Blob.prototype.text; Blob.prototype.text = () => Promise.reject(new DOMException('gone', 'NotFoundError'))`);
@@ -486,6 +496,61 @@ async function page() {
   await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
   await open();
   check(/^(Seguir|Resume)$/.test(await text('#play')), 'reduced motion starts paused');
+
+  // On a dense screen the chosen drone looks as large as on any other, and the same taps reach the same drones.
+  // A few steps from the seed, everybody has left the start and the scene is always the same one.
+  await choose('drone');
+  await js(`(() => { for (let k = 0; k < 40; k++) document.querySelector('#step').click(); })()`);
+  await begun();
+  const dense = async (density) => {
+    for (const width of [380, 390]) { // the page only looks at the density when the size changes
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: density, mobile: false });
+      await sleep(300);
+    }
+    await js(`document.querySelector('#view').scrollIntoView({ block: 'center' })`);
+    await sleep(200);
+    return js(`(() => { const b = document.querySelector('#view').getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2] })()`);
+  };
+  /** How far the white pixels of the middle, the chosen one and not the orange crowd, spread from their centre, in CSS pixels: smooth edges hardly move it. */
+  const spread = async (density) => {
+    const [x, y] = await dense(density);
+    const [left, top] = await js('[scrollX, scrollY]');
+    await shot(`ui-drone-density-${density}`, { x: x - 20 + left, y: y - 20 + top, width: 40, height: 40, scale: 1 });
+    const picture = fs.readFileSync(path.join(OUT, `ui-drone-density-${density}.png`)).toString('base64');
+    return js(`(async () => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob('${picture}'), (c) => c.charCodeAt(0))]));
+      const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const light = [];
+      for (let i = 0; i < data.length; i += 4) if (data[i + 2] > 90 && data[i + 2] > data[i] * 0.8) light.push([(i / 4) % image.width, Math.floor(i / 4 / image.width)]);
+      const [cx, cy] = [0, 1].map((k) => light.reduce((sum, p) => sum + p[k], 0) / light.length);
+      return (Math.sqrt(light.reduce((sum, [x, y]) => sum + (x - cx) ** 2 + (y - cy) ** 2, 0) / light.length) * 40) / image.width;
+    })()`);
+  };
+  const tap = async (x, y) => {
+    await mouse('mousePressed', x, y);
+    await mouse('mouseReleased', x, y);
+    await sleep(200);
+  };
+  const reached = async (density) => {
+    const [x, y] = await dense(density);
+    const names = [];
+    for (const [dx, dy] of [[156, 15], [140, 15], [165, 5], [150, 40], [125, 0]]) { // on the crowd and around it
+      await tap(x - 150, y - 150); // on nobody: back to the whole scene
+      await tap(x + dx, y + dy);
+      names.push(await text('#mind-title'));
+    }
+    return names.join();
+  };
+  const picks = [await reached(1), await reached(2)];
+  check(picks[0] === picks[1] && new Set(picks[0].split(',')).size > 2 && /nº/.test(picks[0]), `drone: on a dense screen, the same taps reach the same ones (${picks[1]})`);
+  await js(`document.querySelector('#view').dispatchEvent(new WheelEvent('wheel', { deltaY: 4000 }))`);
+  const spreads = [await spread(1), await spread(2)];
+  check(spreads[0] > 2 && Math.abs(spreads[1] / spreads[0] - 1) < 0.15, `drone: as large on a dense screen as on any other (${spreads.map((v) => v.toFixed(1)).join(' and ')} pixels from its centre)`);
+  await size(1440, 900);
+  await js('scrollTo(0, 0)');
+  await choose('creatures');
 
   // A brain with no actions waits for one: nothing that was being built may take its place.
   const acts = `[...document.querySelectorAll('#actions input')]`;

@@ -50,10 +50,17 @@ try {
       check(e.champion > e.first, `${env.id}, seed ${seed}: evolving adds nothing to choosing among random brains`);
       check(e.champion - Math.min(...Object.values(e.without)) >= margin, `${env.id}, seed ${seed}: blocking its senses changes nothing`);
 
+      // The rewards of the moment have no say in the comparison.
+      const chosen = { ...lab.rewards };
+      Object.keys(lab.rewards).forEach((k) => (lab.rewards[k] = 0));
+      const { first: again } = await lab.evaluate(brain);
+      Object.assign(lab.rewards, chosen);
+      check(Math.abs(again - e.first) <= (env.world ? margin / 2 : 0), `${env.id}, seed ${seed}: the rewards change the best of the first generation (${e.first} and ${again})`);
+      check((await lab.evaluate(brain.slice())).first === null, `${env.id}, seed ${seed}: a brain of unknown ancestor is compared all the same`);
+
       // Nobody learns by moving the rewards: these champions are brains of the first generation, untouched.
       const moved = await Lab.create(device, env, { seed });
       const usual = { ...moved.rewards };
-      const { first: least } = await lab.evaluate(brain.slice()); // a copy has no known ancestor, which can only raise it
       const none = Object.fromEntries(Object.keys(usual).map((k) => [k, 0]));
       for (const [name, exam, ...played] of [
         ['zero in the exam', none, usual],
@@ -68,8 +75,7 @@ try {
         }
         Object.assign(moved.rewards, exam);
         const { champion, first } = await moved.evaluate(await moved.champion());
-        check(champion - first < margin / 2, `${env.id}, seed ${seed}, rewards ${name}: a brain nobody evolved beats the first generation (${champion} and ${first})`);
-        check(first > least - margin / 2, `${env.id}, seed ${seed}, rewards ${name}: they lower the best of the first generation (${first} and ${least})`);
+        check(champion <= first, `${env.id}, seed ${seed}, rewards ${name}: a brain nobody evolved beats the first generation (${champion} and ${first})`);
       }
       // Nor by choosing for longer: two generations of this small brain hardly change an ancestor that was already good.
       if (env.id === 'creatures') {
@@ -79,7 +85,7 @@ try {
         check(champion - first < margin, `${env.id}: choosing twice passes for learning (${champion} and ${first})`);
         small.destroy();
       }
-      const going = moved.evaluate(brain);
+      const going = moved.evaluate(await moved.champion());
       moved.restart();
       check(Number.isFinite((await going).first), `${env.id}: starting over in the middle of an exam breaks it`);
       const cut = moved.evaluate(brain).then(() => false, () => true);
@@ -140,7 +146,7 @@ try {
       if (env.paint) lab.paint(100, 100, 8, 3);
       await lab.tick(1e9);
       check(lab.generation === 1, `${env.id}: stuck after a restart`);
-      check((await lab.evaluate(brain)).first === null, `${env.id}: children of a given brain pass for random ones`);
+      check((await lab.evaluate(await lab.champion())).first === null, `${env.id}: children of a given brain pass for random ones`);
       lab.destroy();
     }
   }

@@ -32,6 +32,8 @@ const brainView = new BrainView($('brain'));
 // ── Sessions ────────────────────────────────────────────────────────────────
 
 let asked = 0; // the last laboratory asked for; older requests are dropped
+let fromPanel = 0; // the last one that the experiment panel asked for
+let files = 0; // the last file chosen
 
 /** Creates the laboratory of a challenge, replacing the one it had. False if something newer was asked meanwhile. */
 async function build(env, options = {}, weights = null) {
@@ -65,6 +67,14 @@ function open(next) {
   brainView.build(session.lab);
   seenAt = null;
   showAll();
+}
+
+/** What the experiment panel asks for: new brains, or null to give up on its own last request, and on nobody else's. */
+function rebuild(env, options) {
+  if (options) {
+    build(env, options);
+    fromPanel = asked;
+  } else if (asked === fromPanel) asked++;
 }
 
 /** Changes when the best brain may be another one. A loaded one stays the best until a generation has been trained. */
@@ -237,7 +247,7 @@ function showAll() {
   $('file-message').textContent = '';
   if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
   stage.controls();
-  showExperiment(session, (options) => (options ? build(env, { ...options, rewards: lab.rewards }) : asked++), showProgress);
+  showExperiment(session, (options) => rebuild(env, options && { ...options, rewards: lab.rewards }), showProgress);
   showResult($('result'), env, session.scores);
   showProgress();
 }
@@ -309,13 +319,18 @@ async function save(kind) {
 
 async function load(file) {
   if (!file) return;
+  const [mine, before] = [++files, asked];
+  const late = () => mine !== files || before !== asked; // something newer was asked while it was being read
   let message;
   try {
-    const { env, options, weights } = readBrain(await file.text().catch(() => { throw new FileError('fileUnread'); }));
+    const text = await file.text().catch(() => { throw new FileError('fileUnread'); });
+    if (late()) return;
+    const { env, options, weights } = readBrain(text);
     if (!mayErase(env) || !(await build(env, options, weights))) return;
     message = t('loaded');
   } catch (error) {
     if (!(error instanceof FileError)) throw error;
+    if (late()) return;
     message = t(error.message, { env: error.env && pick(error.env.title) });
   }
   $('file-message').textContent = message;

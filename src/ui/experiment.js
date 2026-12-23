@@ -4,12 +4,11 @@ import { count, local, pick, t } from './i18n.js';
 
 const SIZES = [4, 8, 12, 24];
 
-/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, or with null to give up on the last ones asked for, `onReward()` when a reward moves. */
+/** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, or with null to give up on the ones it asked for last, `onReward()` when a reward moves. */
 export function showExperiment(session, onBuild, onReward) {
   const { env, lab } = session;
   const { sensors, actions, hidden } = lab.options;
   const draft = { sensors: [...sensors], actions: [...actions], hidden };
-  const again = () => showExperiment(session, onBuild, onReward);
 
   const changed = () => {
     const now = [draft.sensors, draft.actions, draft.hidden];
@@ -17,7 +16,7 @@ export function showExperiment(session, onBuild, onReward) {
     const valid = draft.sensors.length > 0 && draft.actions.length > 0;
     const nothingToLose = lab.generation === 0 && !session.loaded;
     // Even if it is the same: it may be undoing a change that is still being built.
-    if (nothingToLose) onBuild(valid ? draft : null);
+    onBuild(valid && nothingToLose ? draft : null);
     if (valid && nothingToLose) return;
     $('pending').hidden = same;
     $('pending-text').textContent = !valid ? t('needOne') : lab.generation ? t('pending', { n: count(lab.generation) }) : t('pendingLoaded');
@@ -26,7 +25,10 @@ export function showExperiment(session, onBuild, onReward) {
   if ($('pending').contains(document.activeElement)) $('experiment-title').focus(); // its button is about to go
   $('pending').hidden = true;
   $('apply').onclick = () => onBuild(draft);
-  $('undo').onclick = again;
+  $('undo').onclick = () => {
+    onBuild(null); // it may be waiting for an exam to end
+    showExperiment(session, onBuild, onReward);
+  };
 
   const switches = (list, key) =>
     list.map(({ id, label, hint }) =>
