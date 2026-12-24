@@ -92,7 +92,7 @@ export class Sim {
     this.pipes.mutate = await make(
       'main',
       device.createPipelineLayout({ bindGroupLayouts: [mutLayout] }),
-      device.createShaderModule({ code: mutateWGSL(this.W) }),
+      device.createShaderModule({ code: mutateWGSL(this.shape, env.crossover) }),
     );
     this.mutGroups = [0, 1].map((i) =>
       device.createBindGroup({

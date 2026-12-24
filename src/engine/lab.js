@@ -72,8 +72,13 @@ export class Lab {
     this.top = null;
     this.untaught = false; // true if the first generation is made of random brains
     this.founders = null; // what each of them collected
-    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from
+    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from, by the first parent
     this.sim.reset({ seed: this.options.seed });
+  }
+
+  /** Times that everybody starts afresh in a generation, as the metric has to know. A trial always has a single one. */
+  get heats() {
+    return this.env.heats ?? 1;
   }
 
   /** Progress of the current generation, 0 to 1. */
@@ -105,7 +110,7 @@ export class Lab {
       generation: this.generation,
       best: fit[order[0]],
       mean: mean(fit),
-      metric: this.env.metric.of(this.#sum(totals), sim.n),
+      metric: this.env.metric.of(this.#sum(totals), sim.n * this.heats),
     };
     this.history.push(entry);
     const { roots } = this;
@@ -173,7 +178,7 @@ export class Lab {
     const { terms, env } = this;
     const { n } = this.sim;
     const usual = Object.fromEntries(env.rewards.map((r) => [r.id, r.weight]));
-    const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), 1));
+    const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), this.heats));
     const finalists = [...new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]))];
     return finalists[await this.#choose(Float32Array.from(finalists.flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n))];
   }
