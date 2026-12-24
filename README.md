@@ -1,14 +1,31 @@
 # Darwin GPU
 
-Train your own tiny neural network by evolution, on your GPU, in the browser. Nothing to install.
+Thousands of little simulated drones learn to fly through rings, by trial and error, right in your web browser.
 
-**Try it: [darwin-gpu.pages.dev](https://darwin-gpu.pages.dev)** (a first test version; it needs a browser with WebGPU)
+**[Open darwin-gpu.pages.dev](https://darwin-gpu.pages.dev)**. Nothing to install. It needs a browser with WebGPU.
 
-![Thousands of drones evolving to fly through a circuit of rings](docs/drone.png)
+![A swarm of thousands of drones flying through a circuit of rings](docs/swarm.webp)
 
-You choose what the AI can sense, what it can do and what it gets rewarded for. Thousands of copies try, the best have children with small mutations, and the behaviour appears on its own. Then you test your AI against random ones and download it.
+## In 30 seconds
 
-It opens on the drone race, already running: a few seconds of the first generation at real speed, a time-lapse of 30 generations, and real speed again. Everything you can change, test and download is in the laboratory (`#laboratory`), with the same training.
+1. **Watch.** The drones start training as soon as the page opens. The first ones barely fly; each generation, the best ones have children with small random changes. This is not a video: it runs on your graphics card. If your system asks for reduced motion, the page waits for you to press play.
+2. **Ride a drone.** The button moves the camera onto one of them.
+3. **Race.** When your best drone completes at least 48 of 64 test circuits, a "Race it" button appears.
+4. **Challenge a friend.** After a race, copy a link and send it. Your friend sees your drone fly and can train one to beat it.
+
+![The front page: the swarm, the number of drones still flying and the history of generations](docs/drone.png)
+
+## The race and the challenge
+
+A race is one lap of 8 rings between your drone and a rival: at first the house drone, trained by this same code for 35 generations. Training waits, untouched, while you watch.
+
+![A race between your drone and the house drone](docs/race.png)
+
+"Challenge a friend" makes a link ending in `#race=dg1.…`. The link itself carries the drone's brain (its network weights and which senses and actions it uses), the circuit and, if you type one, your name. All of it is in the part after `#`, which browsers do not send to the server, so the challenge is not stored anywhere by the page. Anyone who has the link can read it. On another graphics card the times may change a little.
+
+## The laboratory
+
+The page opens on the drone race, but there are three challenges: the racing drone, a rocket that has to land and creatures that look for food. In the laboratory (`#laboratory`) you choose what the AI can sense, what it can do and what it gets rewarded for. Then you test your AI against random ones and download it.
 
 ## Run it
 
@@ -84,3 +101,7 @@ node test/onnx.mjs   # compares the export with onnxruntime (needs Python)
 - Small networks without memory: they react to what they sense now.
 - Evolution works well for problems this size. For large networks, gradient methods are the right tool.
 - On phones it has only been tried in an emulator. There, one finger scrolls the page, so the 3D camera turns but does not tilt.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports: [SECURITY.md](SECURITY.md). Changes: [CHANGELOG.md](CHANGELOG.md).
