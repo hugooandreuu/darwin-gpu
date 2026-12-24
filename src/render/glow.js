@@ -6,8 +6,15 @@ const MAP = 128; // side of the picture of the floor
 const LEVELS = 5; // each one half the size of the one before
 const LIMIT = 2.5e6; // pixels: from here on, light is drawn at half the size
 
+// How much of the picture light takes over, from 0 to 1. Each colour on its own would end up white wherever there is
+// a lot of light; scaling the three together keeps the colour, and a little of the first lets the brightest spots whiten.
+const softWGSL = `
+fn soft(light:vec3f)->vec3f{
+  let most=max(max(light.r,light.g),max(light.b,1e-4)); return mix(light*((1.0-exp(-most))/most),1.0-exp(-light),0.3);
+}`;
+
 /** For the layers of the picture; those that glow cannot use it. */
-export const floorWGSL = `
+export const floorWGSL = `${softWGSL}
 @group(1) @binding(0) var smooth_one:sampler;
 @group(1) @binding(1) var floor_map:texture_2d<f32>;`;
 
@@ -29,14 +36,14 @@ fn tap(uv:vec2f)->vec3f{return textureSampleLevel(source,smooth_one,uv,0.0).rgb;
 }`;
 
 // Done here and not by blending: on a picture with several samples per pixel, the same one twice could differ.
-const layWGSL = `
+const layWGSL = `${softWGSL}
 @group(0) @binding(2) var sharp_light:texture_2d<f32>;
 @group(0) @binding(3) var spread_light:texture_2d<f32>;
 // Never reaches white at once: the more light, the closer. What was painted with alpha 0 stays in front of it.
 @fragment fn lay(f:V)->@location(0) vec4f{
   let light=textureSampleLevel(sharp_light,smooth_one,f.uv,0.0).rgb+textureSampleLevel(spread_light,smooth_one,f.uv,0.0).rgb*0.16;
   let picture=textureLoad(source,vec2i(f.at.xy),0);
-  return vec4f(mix(picture.rgb,vec3f(1.0),(1.0-exp(-light))*picture.a),1.0);
+  return vec4f(mix(picture.rgb,vec3f(1.0),soft(light)*picture.a),1.0);
 }`;
 
 const add = { srcFactor: 'one', dstFactor: 'one' };
