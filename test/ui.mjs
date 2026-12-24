@@ -558,14 +558,17 @@ async function race() {
     follow('createTexture', kept.textures, () => true);
     follow('createBuffer', kept.tracks, ({ size }) => size % 1621 === 0);
     const copy = GPUCommandEncoder.prototype.copyBufferToBuffer;
-    GPUCommandEncoder.prototype.copyBufferToBuffer = function (...a) { if (kept.tracks.has(a[2])) kept.steps++; return copy.apply(this, a); };
+    GPUCommandEncoder.prototype.copyBufferToBuffer = function (...a) {
+      // The flight takes less than a key pressed from here: Escape comes from inside, as soon as the first step is kept.
+      if (kept.tracks.has(a[2]) && !kept.steps++) queueMicrotask(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      return copy.apply(this, a);
+    };
   })()`);
   await click('#race-go');
   await until('window.kept.steps > 0', 10);
-  await escape();
   await sleep(2500);
   const left = await js('[window.kept.steps, window.kept.tracks.size, window.kept.textures.size]');
-  check(left[0] < 1621 && !left[1] && !left[2], `race: leaving stops the flight (${left[0]} of 1621 steps)`);
+  check(!(await shown('#race')) && left[0] < 1621 && !left[1] && !left[2], `race: leaving stops the flight (${left[0]} of 1621 steps)`);
   await click('#race-go');
   await until(`window.kept.textures.size > 0`, 30);
   await escape();
@@ -609,6 +612,12 @@ async function link() {
   await ended();
   console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
   await escape();
+  // With the training paused nothing else changes, and even so what is said out loud lets go of the rival.
+  await click('#front-play');
+  const said = await text('#front-status');
+  await js(`location.hash = ''`);
+  await sleep(300);
+  check(said.includes(name) && !(await text('#front-status')).includes(name), `challenge: without it, the rival is not said out loud either. ${await text('#front-status')}`);
 
   // Links that cannot be opened.
   const bad = { broken: [challenge.slice(0, -40), /roto/], version: [challenge.replace(/=dg1\./, '=dg9.'), /otra versión/], nothing: ['#race=', /roto/], html: ['#race=%3Cimg%20src=x%20onerror=x()%3E', /roto/] };
@@ -643,12 +652,12 @@ async function link() {
   await send('Emulation.setEmulatedMedia', { features: [] });
 
   // A challenge ends when the address changes to one that cannot be read, or to none.
-  for (const [place, why] of [['#race=roto', 'a broken link'], ['', 'an address without it']]) {
+  for (const [place, why] of [['#race=roto', 'a broken link'], ['', 'an address without it'], ['#laboratoryx', 'an address that is not the laboratory']]) {
     await open(challenge);
     await flown();
     await js(`location.hash = ${JSON.stringify(place)}`);
     await sleep(300);
-    check(!(await shown('#race')) && !(await text('#race-note')).includes(name) && (await shown('#front-notice')) === !!place, `challenge: ${why} takes the rival away. ${await text('#race-note')}`);
+    check(!(await shown('#race')) && !(await text('#race-note')).includes(name) && (await shown('#front-notice')) === place.startsWith('#race='), `challenge: ${why} takes the rival away. ${await text('#race-note')}`);
   }
 
   // Pasted in the page that is already open, in another language, and in a browser that cannot fly it.

@@ -417,7 +417,7 @@ addEventListener('hashchange', ({ oldURL }) => {
   place();
   scrollTo(0, 0);
   if (receive()) return;
-  if (new URL(oldURL).hash.startsWith(RACE) && ![RACE, LAB].some((place) => location.hash.startsWith(place))) race.forget();
+  if (new URL(oldURL).hash.startsWith(RACE) && !location.hash.startsWith(RACE) && location.hash !== LAB) race.forget();
   // Whoever uses the keyboard goes on from the way back.
   $(front.on ? 'to-lab' : 'to-front').focus({ preventScroll: true });
 });
