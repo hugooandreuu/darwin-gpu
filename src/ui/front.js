@@ -128,7 +128,7 @@ export class Front {
     this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
-    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready}`;
+    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready && note}`;
     if (turn === this.said) return;
     this.said = turn;
     $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}${ready ? ` ${note}` : ''}`;

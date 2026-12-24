@@ -125,15 +125,22 @@ export class Sim {
     this.device.queue.submit([enc.finish()]);
   }
 
-  /** Queues `count` simulation steps. Returns at once: the GPU works on its own. */
-  run(count) {
+  /**
+   * Queues `count` simulation steps. Returns at once: the GPU works on its own.
+   * @param track buffer that keeps the state after each one of them, from the place number `place` on
+   */
+  run(count, track = null, place = 0) {
+    const { state } = this.buffers;
     while (count > 0) {
       const k = Math.min(count, MAX_BATCH);
       this.#params(k);
       const enc = this.device.createCommandEncoder();
-      const pass = enc.beginComputePass();
-      pass.setBindGroup(1, this.worldGroup);
+      let pass = null;
       for (let s = 0; s < k; s++) {
+        if (!pass) {
+          pass = enc.beginComputePass();
+          pass.setBindGroup(1, this.worldGroup);
+        }
         pass.setBindGroup(0, this.groups[this.live], [s * SLOT]);
         for (const w of this.world) {
           pass.setPipeline(w.pipe);
@@ -141,8 +148,12 @@ export class Sim {
         }
         pass.setPipeline(this.pipes.act);
         pass.dispatchWorkgroups(Math.ceil(this.n / 64));
+        if (!track) continue;
+        pass.end();
+        pass = null;
+        enc.copyBufferToBuffer(state, 0, track, place++ * state.size, state.size);
       }
-      pass.end();
+      pass?.end();
       this.device.queue.submit([enc.finish()]);
       this.step += k;
       count -= k;

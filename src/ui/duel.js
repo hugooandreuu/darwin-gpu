@@ -53,13 +53,6 @@ export function haste(runs, at) {
   return at >= first + PATIENCE && at < Math.max(...runs.map(over)) ? HURRY : 1;
 }
 
-/** Keeps the state of the world as it is now in the place number `k` of `track`. */
-function keep({ device, buffers: { state } }, track, k) {
-  const encoder = device.createCommandEncoder();
-  encoder.copyBufferToBuffer(state, 0, track, k * state.size, state.size);
-  device.queue.submit([encoder.finish()]);
-}
-
 /**
  * Flies some brains at once, all of them from the same start on the circuit of `seed`, and keeps every step.
  * They do not touch each other. It has a world of its own: nothing of what is being trained takes part in it.
@@ -75,11 +68,11 @@ export async function fly(device, env, brains, seed, wanted = () => true) {
   try {
     sim.setWeights(Float32Array.from(brains.flatMap((b) => [...widen(b, env, hidden)])));
     sim.reset({ seed, phase: PHASE.duel });
-    keep(sim, track, 0);
-    for (let step = 1; step <= last; step++) {
-      sim.run(1);
-      keep(sim, track, step);
-      if (step % CHUNK) continue;
+    const start = device.createCommandEncoder();
+    start.copyBufferToBuffer(sim.buffers.state, 0, track, 0, sim.buffers.state.size);
+    device.queue.submit([start.finish()]);
+    while (sim.step < last) {
+      sim.run(Math.min(CHUNK, last - sim.step), track, sim.step + 1);
       if (!wanted()) return null;
       await device.queue.onSubmittedWorkDone();
     }
@@ -113,7 +106,7 @@ export function follow(states, { stride, at }, count, i) {
 export const CANDIDATES = 8; // of the best ones of a generation
 export const CIRCUITS = 64; // that each of them flies, all different
 export const ENOUGH = 0.75; // share of them that it has to complete to race
-const LOOK = 50; // steps between two looks at the tryout
+const LOOK = 25; // steps of the tryout per frame: what they take on the graphics card has to fit in it, next to the training
 
 /**
  * Notes in `laps` the step at which each one completes its lap, if it has not crashed before. A crash shows as another circuit.
@@ -152,10 +145,7 @@ export class Tryout {
   async advance() {
     const { sim, track } = this;
     const from = sim.step;
-    for (let k = 0; k < LOOK; k++) {
-      sim.run(1);
-      keep(sim, track, k);
-    }
+    sim.run(LOOK, track);
     lapsOf(await sim.read(track), sim.layout, this.courses, from, this.laps);
     return sim.step < LIMIT ? null : this.#best();
   }
