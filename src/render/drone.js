@@ -234,7 +234,7 @@ fn painted(f:Paint,alpha:f32)->vec4f{
 @fragment fn paint_first(f:Paint)->@location(0) vec4f{
   let plain=painted(f,0.0); let n=normalize(f.normal); let to=normalize(ray(f.at));
   let edge=pow(1.0-abs(dot(n,to)),3.0)*max(0.35+dot(n,normalize(vec3f(DUSK.x,0.5,DUSK.y))),0.0);
-  let solid=f.colour*(0.52+0.62*max(dot(n,SUN),0.0)+0.16*n.y)+vec3f(1.0,0.45,0.14)*edge;
+  let solid=f.colour*(0.40+0.44*max(dot(n,SUN),0.0)+0.12*n.y)+vec3f(1.0,0.45,0.14)*edge;
   return vec4f(mix(plain.rgb,solid,view.follow),0.0);
 }
 
