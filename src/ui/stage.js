@@ -1,6 +1,6 @@
 // The world on screen: camera, pointer, touch and keyboard.
 import { $, choice, press } from './dom.js';
-import { SWAY, between, eyeOf, fit, orbit, pickAt, within } from '../render/space.js';
+import { CALMER, SWAY, between, eyeOf, fit, orbit, pickAt, within } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
 const LOOK = 'look';
@@ -12,12 +12,17 @@ const wrap = (v, size) => ((v % size) + size) % size;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const REST = 8000; // ms without anybody touching the camera until it moves on its own
 const BOARDING = 900; // ms to get from the view of everybody to right behind one of them, or back
+// They are all born in one point. On the front page the camera waits there, this many metres away, and backs off as they
+// scatter, in this many steps.
+const BIRTH = { near: 6.5, steps: 66 };
+const tall = () => canvas.clientHeight > canvas.clientWidth * 1.3;
+const smooth = (k) => k * k * (3 - 2 * k);
 
 export class Stage {
   /**
    * @param current () => session; @param onPick (agent) => void; @param onPause () => void
    * @param rooms () => where the scene may be, in CSS pixels from the middle of the picture, or null if there is no text on it:
-   * {far, texts, near}, the part for the whole scene, the texts in it to go around, and the part for following somebody
+   * {far, texts, near}, the part for the whole scene, the texts in it to go around, and the parts to choose from for following somebody
    */
   constructor({ current, onPick, onPause, rooms }) {
     Object.assign(this, { current, onPick, onPause, rooms, tool: LOOK, held: -REST, drawn: 0, step: 0, aboard: 0 });
@@ -38,12 +43,11 @@ export class Stage {
     return this.current().renderer.scene;
   }
 
-  /** A camera for a new session. */
-  static camera(env, scene) {
+  /** A camera for a new session; `birth` is where the first one appears, in 3D scenes. */
+  static camera(env, scene, birth) {
     if (scene.space) {
-      const tall = canvas.clientHeight > canvas.clientWidth * 1.3; // from higher up, the circuit fills more of a tall screen
-      const pitch = scene.space.pitch + (tall ? 0.22 : 0);
-      return { ...scene.space, pitch, framed: { pitch, far: scene.space.far }, drift: calm.matches ? 0 : 1.2, picked: 0, follow: false };
+      const pitch = scene.space.pitch + (tall() ? 0.22 : 0); // from higher up, the circuit fills more of a tall screen
+      return { ...scene.space, pitch, framed: { pitch, far: scene.space.far }, birth, drift: calm.matches ? 0 : 1.2, picked: 0, follow: false };
     }
     const [x0, y0, x1, y1] = env.bounds;
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: canvas.clientWidth < 600 ? 2.4 : 3.2, picked: 0, follow: false };
@@ -53,8 +57,9 @@ export class Stage {
   view(width, height, ratio, rooms = null) {
     const { camera, env, renderer } = this.current();
     if (renderer.scene.space) {
-      const now = { ...camera, ...this.#drifted(camera) };
-      const follow = this.aboard * this.aboard * (3 - 2 * this.aboard);
+      const now = { ...camera, ...this.#drifted(camera, rooms ? CALMER : SWAY) };
+      if (rooms) Object.assign(now, this.#opening(now));
+      const follow = smooth(this.aboard);
       return { ...now, pitch: now.pitch + (now.tilt - now.pitch) * follow, scale: ratio, follow, frame: rooms && this.#frame(rooms, follow, ratio), marked: !rooms, glide: !calm.matches };
     }
     const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
@@ -63,15 +68,24 @@ export class Stage {
     return { ...base, scale: Math.max(base.scale, Math.max(width, height) / (env.bounds[2] - env.bounds[0])) };
   }
 
+  /** On the front page, the first second goes from right in front of where they are born to the whole scene. */
+  #opening({ birth, far }) {
+    const { lab, renderer } = this.current();
+    const left = calm.matches || !birth ? 0 : smooth(Math.max(0, 1 - lab.sim.step / BIRTH.steps));
+    return left && { far: far * (BIRTH.near / far) ** left, target: renderer.scene.target.map((v, k) => v + (birth[k] - v) * left) };
+  }
+
   /** Where the scene goes on a page that also has text: whole and as large as it fits. It stays there however the camera is moved by hand. */
   #frame(rooms, follow, ratio) {
     const { camera, renderer } = this.current();
     if (this.fitted?.rooms !== rooms || this.fitted.framed !== camera.framed) {
-      const { target, drum } = renderer.scene;
-      let far = fit(camera.framed, target, drum, rooms.far, rooms.texts);
+      const { scene } = renderer;
+      const place = (texts) => fit(camera.framed, scene.target, tall() ? scene.drum : scene.rim, scene.rim, rooms.far, texts); // a wide page is filled to its edge
+      let far = place(rooms.texts);
       // On a phone this short nothing would be seen between the texts: the circuit goes behind the title.
-      if (far.focal < 0.5 * (rooms.far.right - rooms.far.left)) far = fit(camera.framed, target, drum, rooms.far, rooms.texts.slice(1));
-      this.fitted = { rooms, framed: camera.framed, far, near: within(rooms.near) };
+      if (far.focal < 0.5 * (rooms.far.right - rooms.far.left)) far = place(rooms.texts.slice(1));
+      const near = rooms.near.map(within).reduce((best, one) => (one.focal > best.focal ? one : best));
+      this.fitted = { rooms, framed: camera.framed, far, near };
     }
     const { focal, centre } = between(this.fitted.far, this.fitted.near, follow);
     return { focal: focal * ratio, centre: centre.map((v) => v * ratio) };
@@ -91,10 +105,10 @@ export class Stage {
   }
 
   /** A 3D camera that nobody touches sways around where it was left; `drift` is how far along it is, and 0 is at rest. */
-  #drifted({ yaw, pitch, near, far, turn, tilt, drift }) {
+  #drifted({ yaw, pitch, near, far, turn, tilt, drift }, sway) {
     const [side, rise] = [(1 - Math.cos(drift)) / 2, (1 - Math.cos(drift * 0.62)) / 2];
     return {
-      ...{ yaw: yaw + SWAY.yaw * side, pitch: Math.min(1.5, pitch + SWAY.pitch * rise), far: far * (1 - SWAY.far * side) },
+      ...{ yaw: yaw + sway.yaw * side, pitch: Math.min(1.5, pitch + sway.pitch * rise), far: far * (1 - sway.far * side) },
       ...{ turn: turn + 0.25 * side, tilt: Math.min(1.5, tilt + 0.06 * rise), near: near * (1 - 0.1 * rise) }, // behind somebody
     };
   }
@@ -103,7 +117,7 @@ export class Stage {
   #hold() {
     const { camera } = this.current();
     this.held = performance.now();
-    if (camera.drift) Object.assign(camera, this.#drifted(camera), { drift: 0 });
+    if (camera.drift) Object.assign(camera, this.#drifted(camera, this.rooms() ? CALMER : SWAY), { drift: 0 });
   }
 
   /** Gets on board or off little by little; at once in a time-lapse, on arriving, or with reduced motion. */
