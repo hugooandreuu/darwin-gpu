@@ -1,16 +1,17 @@
 // A quadcopter in 3D: fly through a circuit of rings, in order. Lengths in metres, times in seconds.
 // Like a real racing drone, the brain asks for thrust and turning speeds, and has to stay upright by itself.
 const EPISODE = 1200;
-const CIRCUITS = 2; // per generation: with a single one, the best are often just those it suited
+const HEATS = 2; // circuits per generation: with a single one, the best are often just those it suited
 
 export default {
   id: 'drone',
   title: { en: 'Racing drone', es: 'Dron de carreras' },
   blurb: {
-    en: 'Every drone has to stay in the air and fly through the rings in order. The circuit changes twice in every generation.',
-    es: 'Cada dron tiene que mantenerse en el aire y cruzar los aros en orden. El circuito cambia dos veces en cada generación.',
+    en: 'Every drone has to stay in the air and fly through the rings in order. Every generation flies two new circuits.',
+    es: 'Cada dron tiene que mantenerse en el aire y cruzar los aros en orden. Cada generación vuela dos circuitos nuevos.',
   },
   episode: EPISODE,
+  heats: HEATS,
   crossover: true, // children of two parents: with one, half of the seeds are still not flying a lap after 60 generations
 
   // `att` is the attitude as a quaternion and `ring` counts the rings crossed in this attempt.
@@ -41,7 +42,7 @@ export default {
   ],
   metric: {
     // Per attempt, not per drone: with rings per drone, crashing just past the first ring to start again looks like flying.
-    of: (sum, n) => sum.rings / (n + sum.failed),
+    of: (sum, starts) => sum.rings / (starts + sum.failed),
     format: (v) => v.toFixed(1),
     margin: 2, // advantage over random brains that counts as having learned
     label: { en: 'rings in a row', es: 'aros seguidos' },
@@ -62,7 +63,7 @@ fn ring_axis(course:u32,k:u32)->vec3f{
   let d=ring_at(course,k+1u)-ring_at(course,k+RINGS-1u); return normalize(vec3f(d.x,0.0,d.z));
 }`,
   wgsl: `
-const DT=0.02; const G=9.81; const HEAT=${EPISODE / CIRCUITS}u; // steps on each circuit while training
+const DT=0.02; const G=9.81; const HEAT=${EPISODE / HEATS}u; // steps on each circuit while training
 fn env_init(i:u32,seed:u32)->S{
   let r=hash(seed); let f=vec4f(unit(hash(r+1u)),unit(hash(r+2u)),unit(hash(r+3u)),unit(hash(r+4u)))*2.0-1.0;
   // The whole population shares a circuit while training, and each one gets its own in the exam.
