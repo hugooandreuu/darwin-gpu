@@ -250,7 +250,29 @@ async function front() {
     return told;
   };
 
+  /** The points of the rings, as far out as a circuit can have them, that fall on a text or out of the page with the camera of now. */
+  const covered = () => js(`(async () => {
+    const [{ Stage }, { orbit, project }, { default: drone }] = await Promise.all(['ui/stage.js', 'render/space.js', 'render/drone.js'].map((f) => import('/src/' + f)));
+    const draw = Stage.prototype.draw;
+    const stage = await new Promise((ok) => (Stage.prototype.draw = function () { ok(this); return draw.call(this); }));
+    Stage.prototype.draw = draw;
+    const canvas = document.querySelector('#view').getBoundingClientRect();
+    const words = document.createRange();
+    words.selectNodeContents(document.querySelector('#front-title'));
+    const texts = [words, ...document.querySelectorAll('#story > *, #front-actions > *, #strip-key')].flatMap((e) => [...e.getClientRects()]);
+    const view = orbit(stage.view(canvas.width, canvas.height, 1, stage.rooms()), canvas.width, canvas.height);
+    const wrong = [];
+    for (let a = 0; a < 48; a++) for (const [r, y] of [[12.35, 5.4], [12.35, 1.8], [11.3, 6.5], [11.3, 0.7]]) {
+      const [px, py] = project(view, drone.target, [r * Math.cos(a * Math.PI / 24), y, r * Math.sin(a * Math.PI / 24)]);
+      const [x, down] = [px + canvas.left + canvas.width / 2, py + canvas.top + canvas.height / 2];
+      if (x < 0 || x > innerWidth || down < 0 || down > innerHeight || texts.some((t) => x > t.left && x < t.right && down > t.top && down < t.bottom)) wrong.push([Math.round(x), Math.round(down)]);
+    }
+    return wrong;
+  })()`);
+
   const told = await watch('front');
+  const under = await covered();
+  check(!under.length, `front: the circuit is clear of the texts (${under.length} points covered)`);
   console.log(told.map((said) => `     ${said}`).join('\n'));
   check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
   await until(`/generación 0, a estas alturas/.test(document.querySelector('#front-what').textContent)`);
@@ -330,6 +352,7 @@ async function front() {
   await size(390, 844, true);
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await watch('front-phone');
+  check(!(await covered()).length, 'front: nor does a text cover the circuit on a phone');
   check((await wide()) <= 390, 'front: nothing overflows on a phone');
   check(await js(`['#front-title', '#front-what', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= 844 && b.width > 0; })`), 'front: and everything fits without scrolling');
   await click('#ride');
