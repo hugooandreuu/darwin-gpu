@@ -8,6 +8,7 @@ import { drawChart } from './chart.js';
 import { $, choice, press } from './dom.js';
 import { showExperiment } from './experiment.js';
 import { FileError, download, readBrain } from './files.js';
+import { Front } from './front.js';
 import { count, language, local, pick, setLanguage, t, translatePage } from './i18n.js';
 import { showResult } from './result.js';
 import { Stage } from './stage.js';
@@ -18,10 +19,11 @@ const LESSON_PACE = 300; // ms per generation, at least: slow enough to watch th
 const RATES = { slow: 12, normal: 60, fast: 480, max: Infinity }; // steps per second
 const GPU_BUDGET = 12; // ms of simulation per frame
 const VIDEO_LIMIT = 60; // seconds
+const LAB = '#laboratory'; // the address of the laboratory; without it, the front page
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const phone = matchMedia('(pointer: coarse)').matches;
 
-let device, stage, video;
+let device, stage, video, front;
 let session; // the challenge on screen
 const sessions = new Map(); // one per challenge, so changing between them loses nothing
 let speed = 'normal';
@@ -31,6 +33,7 @@ const brainView = new BrainView($('brain'));
 
 // ── Sessions ────────────────────────────────────────────────────────────────
 
+let shown; // the challenge that the laboratory had on screen
 let asked = 0; // the last laboratory asked for; older requests are dropped
 let fromPanel = 0; // the last one that the experiment panel asked for
 let dropped = 0; // the last one that the panel gave up on
@@ -64,11 +67,15 @@ function replace(env, lab, weights) {
 }
 
 function open(next) {
+  shown = next.env.id;
+  // The front page only shows the first challenge. Another one that was on its way waits in the laboratory.
+  if (front.on && next.env !== environments[0]) return;
   session = next;
   $('lab').inert = false;
   brainView.build(session.lab);
   seenAt = null;
   showAll();
+  if (front.on) front.enter();
 }
 
 /** What the experiment panel asks for: new brains, or null to give up on its own last request, and on nobody else's. */
@@ -114,12 +121,13 @@ let seenTime = 0;
 async function advance(elapsed) {
   const { lab, env, goal } = session;
   if (!stage.hurry) {
-    owed = Math.min(owed + (elapsed / 1000) * RATES[speed], pace);
-    const steps = Math.floor(owed);
+    owed = Math.min(owed + (elapsed / 1000) * (front.on ? RATES.normal : RATES[speed]), pace);
+    const steps = front.limit(Math.floor(owed));
     owed -= steps;
     return steps ? lab.tick(steps) : null;
   }
-  const wanted = goal === null ? pace : Math.min(pace, Math.ceil((env.episode * elapsed) / LESSON_PACE));
+  const each = front.on ? front.pace : goal === null ? 0 : LESSON_PACE; // ms per generation, at least
+  const wanted = front.limit(each ? Math.min(pace, Math.ceil((env.episode * elapsed) / each)) : pace);
   const before = lab.sim.step;
   const start = performance.now();
   const entry = await lab.tick(wanted);
@@ -133,6 +141,7 @@ async function advance(elapsed) {
 }
 
 async function look(now) {
+  if (front.on) return; // there is no brain to see there
   const { lab, camera } = session;
   const key = () => `${camera.picked} ${lab.epoch} ${lab.sim.step} ${lab.sim.live}`;
   if (now - seenTime < 90 || seenAt === key()) return;
@@ -148,19 +157,21 @@ async function look(now) {
 async function frame(now, elapsed) {
   while (jobs.length) await jobs.shift()();
   if (!session) return;
-  stage.hurry = playing && (session.goal !== null || speed === 'max');
+  stage.hurry = playing && (front.on ? front.lapse : session.goal !== null || speed === 'max');
   if (playing) {
+    const { step } = session.lab.sim;
     const entry = await advance(elapsed);
     if (entry) {
       if (session.goal !== null && session.lab.generation >= session.goal) finishLesson();
       showProgress();
     }
+    if (front.on && (entry || session.lab.sim.step !== step)) await front.after(entry);
   }
   await look(now);
 
   // At full speed the world is a time-lapse; there is no point in drawing every blur.
   const wait = !stage.hurry ? 0 : calm.matches ? 500 : 80;
-  if (now - drawnAt >= wait) {
+  if (front.on && stage.hurry ? front.moment : now - drawnAt >= wait) {
     stage.draw();
     drawnAt = now;
     const { progress } = session.lab;
@@ -203,6 +214,7 @@ function chartData() {
 
 function showChart() {
   const canvas = $('chart');
+  if (!canvas.clientWidth) return; // on the front page
   const unit = Math.min(devicePixelRatio, 2);
   const [width, height] = [canvas.clientWidth * unit, canvas.clientHeight * unit];
   if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
@@ -230,6 +242,7 @@ function showProgress() {
   $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t(loaded ? 'examNoteLoaded' : 'examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
   if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
   showChart();
+  front.show();
 }
 
 function showAll() {
@@ -365,12 +378,43 @@ function filmFrame(now) {
   if (video.seconds >= VIDEO_LIMIT) toggleVideo();
 }
 
+// ── Front page and laboratory ───────────────────────────────────────────────
+
+/** Goes where the address says. The training is the same on both sides, and so is each challenge's. */
+function place() {
+  if (!$('problem').hidden) return;
+  const home = location.hash !== LAB;
+  document.body.classList.toggle('front', home);
+  if (home === front.on) return;
+  if (home) {
+    if (video?.recorder?.state === 'recording') toggleVideo(); // its button stays behind
+    front.on = true;
+    if (session) {
+      const known = sessions.get(environments[0].id);
+      const last = shown;
+      known === session ? front.enter() : open(known);
+      shown = last;
+    }
+  } else {
+    front.leave();
+    if (session) open(sessions.get(shown));
+  }
+}
+addEventListener('hashchange', () => {
+  place();
+  scrollTo(0, 0);
+  // Whoever uses the keyboard goes on from the way back.
+  $(front.on ? 'to-lab' : 'to-front').focus({ preventScroll: true });
+});
+
 // ── Start ───────────────────────────────────────────────────────────────────
 
 function showProblem(kind) {
   $('lab').hidden = true;
   $('challenges').hidden = true;
   $('problem').hidden = false;
+  document.body.classList.remove('front');
+  $('to-front').hidden = true;
   // Whoever cannot run it here at least sees what it is and takes the link to another device.
   $('about').hidden = $('copy').hidden = kind !== 'noGpu';
   $('reload').classList.toggle('main', kind !== 'noGpu');
@@ -395,6 +439,7 @@ async function failed(error) {
 function showLoading() {
   translatePage();
   $('status').textContent = t('loading');
+  front.show();
 }
 let redraw = () => {
   if (!session) return showLoading();
@@ -414,7 +459,7 @@ $('copy').onclick = () =>
     () => prompt(t('copy'), location.href), // some browsers inside other apps do not allow it
   );
 $('train').onclick = toggleLesson;
-$('play').onclick = () => setPlaying(!playing);
+$('play').onclick = $('front-play').onclick = () => setPlaying(!playing);
 $('step').onclick = () => {
   const { env } = session; // by the time it runs, another one may be on screen
   betweenFrames(() => sessions.get(env.id).lab.tick(1)).then((entry) => entry && showProgress());
@@ -446,7 +491,7 @@ async function start() {
   device.lost.then(() => showProblem('lost'));
   device.onuncapturederror = ({ error }) => failed(error); // running out of memory, for one, does not throw
 
-  stage = new Stage({ current: () => session, onPick: () => showProgress(), onPause: () => setPlaying(!playing) });
+  stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing) });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
   new ResizeObserver(() => session && showChart()).observe($('chart'));
   build(environments[0]);
@@ -456,5 +501,12 @@ addEventListener('unhandledrejection', (e) => {
   e.preventDefault(); // `failed` tells it, and to the person too
   failed(e.reason);
 });
+front = new Front({
+  current: () => session,
+  playing: () => playing,
+  play: () => setPlaying(true),
+  run: (steps) => betweenFrames(() => session.lab.tick(steps)).then(showProgress),
+});
+place();
 showLoading();
 start().catch(failed);

@@ -98,8 +98,10 @@ const compare = (...pictures) =>
   })()`);
 const contrast = async (...pictures) => (await compare(...pictures)).most;
 const size = (width, height, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: mobile ? 3 : 1, mobile });
-const open = async () => {
-  await send('Page.navigate', { url });
+let loads = 0;
+/** Loads the page again, in the laboratory unless told otherwise. */
+const open = async (place = '#laboratory') => {
+  await send('Page.navigate', { url: `${url}?${++loads}${place}` }); // with only another place in the address, the browser would not load the page again
   await until(`document.querySelectorAll('#sensors input').length > 0`);
 };
 const check = (ok, name) => {
@@ -224,6 +226,157 @@ async function challenge(env) {
   await size(320, 640, true);
   await shot(`ui-small-${env}`);
   check((await wide()) <= 320, `${env}: nor on a small one`);
+}
+
+/** The front page: what somebody sees without touching anything, what they can touch, and the way to the laboratory and back. */
+async function front() {
+  const story = () => js(`document.querySelector('#front-when').textContent + '. ' + document.querySelector('#front-what').textContent`);
+  const generation = async () => +(await text('#front-when')).match(/\d+/)[0];
+  const press = async (name, code) => {
+    for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined, windowsVirtualKeyCode: code });
+  };
+  const focused = () => js(`document.activeElement.id`);
+  const visible = (s) => js(`[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.checkVisibility()).map((e) => e.id || e.textContent)`);
+  /** Shows the page at seconds 1, 5 and 15 from asking for it, and returns the story of each one. */
+  const watch = async (name) => {
+    const start = Date.now();
+    await open('');
+    const told = [];
+    for (const second of [1, 5, 15]) {
+      await sleep(Math.max(0, start + second * 1000 - Date.now()));
+      told.push(await story());
+      await shot(`ui-${name}-${second}s`);
+    }
+    return told;
+  };
+
+  const told = await watch('front');
+  console.log(told.map((said) => `     ${said}`).join('\n'));
+  check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
+  await until(`/generación 0, a estas alturas/.test(document.querySelector('#front-what').textContent)`);
+  const [now, , before] = (await text('#front-what')).match(/\d+(\.\d{3})*(?=[ .])/g).map((v) => +v.replace('.', ''));
+  check((await generation()) >= 5 && now > 0, `front: nobody pressed anything and it has advanced. ${await story()}`);
+  check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before})`);
+  check((await js(`document.querySelectorAll('#front .main').length`)) === 1, 'front: a single main button');
+  check(!/aprend|learn/i.test(await js(`document.querySelector('#front').textContent`)), 'front: without the exam, nobody says that they have learned');
+
+  // The keyboard goes through what is on the front page and nothing else.
+  await js(`document.activeElement.blur()`);
+  const stops = [];
+  for (let k = 0; k < 5; k++) {
+    await press('Tab', 9);
+    stops.push(await focused());
+  }
+  check(stops.join() === 'language,ride,front-play,to-lab,view', `front: the keyboard finds only what is there (${stops})`);
+  check((await visible('#experiment, #mind, #tools, #challenges, #result, #play')).length === 0, 'front: the panels of the laboratory are away');
+  const { nodes } = await send('Accessibility.getFullAXTree');
+  const controls = nodes.filter((n) => !n.ignored && ['button', 'link', 'image', 'img', 'application', 'heading'].includes(n.role?.value));
+  check(controls.length >= 6 && controls.every((n) => n.name?.value), `front: everything has a name for screen readers (${controls.length})`);
+  check((await text('#front-status')).startsWith('Generación'), `front: and the story is told aloud: ${await text('#front-status')}`);
+
+  // Aboard a drone and back, with the keyboard.
+  await until(`/velocidad real/.test(document.querySelector('#front-when').textContent)`);
+  await js(`document.querySelector('#ride').focus()`);
+  await press('Enter', 13);
+  await sleep(1500);
+  check(/a bordo del dron/.test(await story()) && (await text('#ride')) === 'Bájate del dron', `front: aboard. ${await story()}`);
+  await shot('ui-front-aboard');
+  await press('Enter', 13);
+  check(!/a bordo/.test(await story()) && (await text('#ride')) === 'Súbete a un dron', 'front: and off again');
+
+  // Paused, the main button is the one that sets them going.
+  await click('#front-play');
+  await sleep(300);
+  const parked = await js(`document.querySelector('#progress i, #progress *').style.width`);
+  await sleep(500);
+  check(/en pausa/.test(await story()) && (await text('#ride')) === 'Échalos a volar' && parked === (await js(`document.querySelector('#progress i, #progress *').style.width`)), 'front: paused, nothing moves');
+  await click('#ride');
+  check(!/en pausa/.test(await story()) && (await text('#ride')) === 'Súbete a un dron', 'front: the main button sets them going again');
+
+  // To the laboratory and back: the same training, and each side finds what it left.
+  const done = await generation();
+  await js(`document.querySelector('#to-lab').focus()`);
+  await press('Enter', 13);
+  await until(`!document.body.classList.contains('front')`, 5);
+  await sleep(300);
+  const panels = await visible('#experiment, #mind, #challenges, #result, #play, #test, #chart, #record, #file, #speed, #save-json, #save-onnx, #train, #restart');
+  check(['experiment', 'mind', 'challenges', 'play', 'test', 'chart', 'record', 'speed', 'save-json', 'save-onnx', 'train', 'restart'].every((name) => panels.includes(name)), 'laboratory: everything is there');
+  check((await focused()) === 'to-front', 'laboratory: the keyboard starts at the way back');
+  const inLab = +(await text('#status')).match(/\d+/)[0];
+  check(inLab >= done, `laboratory: the training is the same one (generation ${done}, and ${inLab} there)`);
+  await shot('ui-front-laboratory');
+  await choose('lander');
+  await js(`window.captured = []; const capture = HTMLCanvasElement.prototype.captureStream; HTMLCanvasElement.prototype.captureStream = function (...a) { const s = capture.apply(this, a); window.captured.push(s); return s; }`);
+  await click('#record');
+  await sleep(1000);
+  await click('#to-front');
+  await until(`document.body.classList.contains('front')`, 5);
+  await sleep(1500);
+  check(await js(`window.captured.length === 1 && window.captured[0].getTracks().every((t) => t.readyState === 'ended')`), 'front: leaving the laboratory ends the recording');
+  clearDownloads();
+  check((await generation()) >= inLab && (await focused()) === 'to-lab', `front: back to the drones, where they were (${await story()})`);
+  await js('history.back()');
+  await until(`!document.body.classList.contains('front')`, 5);
+  check(await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed') === 'true'`), 'laboratory: the back button of the browser returns to the same challenge');
+  await js('history.back()');
+  await until(`document.body.classList.contains('front')`, 5);
+
+  await click('#language');
+  check(/^Generation \d+/.test(await story()) && (await text('#front-title')) === 'Nobody taught them to fly' && (await text('#to-lab')) === 'Open the laboratory', `front: English. ${await story()}`);
+  await shot('ui-front-english');
+  await click('#language');
+
+  const wide = () => js('document.documentElement.scrollWidth');
+  await size(390, 844, true);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await watch('front-phone');
+  check((await wide()) <= 390, 'front: nothing overflows on a phone');
+  check(await js(`['#front-title', '#front-what', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= 844 && b.width > 0; })`), 'front: and everything fits without scrolling');
+  await click('#ride');
+  await sleep(1500);
+  await shot('ui-front-phone-aboard');
+  await click('#ride');
+  await size(320, 568, true);
+  await sleep(300);
+  await shot('ui-front-small');
+  check((await wide()) <= 320, 'front: nor on a small one');
+  await size(844, 390, true);
+  await sleep(300);
+  await shot('ui-front-landscape');
+  check((await wide()) <= 844, 'front: nor lying down');
+  await click('#to-lab');
+  await sleep(500);
+  await size(320, 568, true);
+  await sleep(300);
+  check((await wide()) <= 320, 'laboratory: with the way back, the small phone does not overflow either');
+  await shot('ui-front-small-laboratory');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await size(1440, 900);
+
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open('');
+  await sleep(1500);
+  const still = await story();
+  await shot('ui-front-calm');
+  await sleep(1000);
+  check(/en pausa/.test(still) && (await story()) === still && (await text('#ride')) === 'Échalos a volar', `front: with reduced motion it waits. ${still}`);
+  await click('#ride');
+  await until(`/velocidad real/.test(document.querySelector('#front-when').textContent)`, 5);
+  check(true, `front: and moves when asked. ${await story()}`);
+  await send('Emulation.setEmulatedMedia', { features: [] });
+
+  // Every generation of the time-lapse has its own picture of the world.
+  const sky = { x: 760, y: 60, width: 600, height: 700, scale: 1 };
+  await open('');
+  await until(`/cámara rápida/.test(document.querySelector('#front-when').textContent)`, 15);
+  const seen = [];
+  for (let k = 0; k < 3; k++) {
+    if (k) await sleep(400);
+    await shot('ui-front-lapse', sky);
+    seen.push({ when: await text('#front-when'), picture: fs.readFileSync(path.join(OUT, 'ui-front-lapse.png')) });
+  }
+  const shares = [(await compare(seen[0].picture, seen[1].picture)).share, (await compare(seen[1].picture, seen[2].picture)).share];
+  check(new Set(seen.map((s) => s.when)).size === 3 && seen.every((s) => s.when.endsWith('cámara rápida')) && shares.every((v) => v > 0.02), `front: the time-lapse moves (${shares.map((v) => Math.round(v * 100)).join(' and ')} % of the picture changes)`);
 }
 
 /** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
@@ -640,6 +793,10 @@ try {
   await sleep(1500);
   await shot('ui-start');
 
+  if (part === 'page') {
+    await front();
+    await open();
+  }
   await (part === 'page' ? page() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
