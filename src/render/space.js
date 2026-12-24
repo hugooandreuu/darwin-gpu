@@ -19,7 +19,7 @@ export function orbit({ yaw, pitch, near, far, follow, frame }, width, height) {
   };
 }
 
-const lens = (width, height) => Math.min(width * 1.15, height * 1.7);
+const lens = (width, height) => Math.min(width, height * 1.7);
 
 /** The frame that puts the target in the middle of a part of the picture: {left, top, right, bottom} from its middle. */
 export function within({ left, top, right, bottom }) {
@@ -28,30 +28,37 @@ export function within({ left, top, right, bottom }) {
 
 /** How far the camera moves by itself while it looks at the whole scene: it turns, rises and gets closer. */
 export const SWAY = { yaw: 0.8, pitch: 0.12, far: 0.06 };
+/** The same on a page with text: it turns as much, and hardly does the rest, which would take room from the scene. */
+export const CALMER = { yaw: 0.8, pitch: 0.03, far: 0.02 };
+
+const GAP = 6; // pixels, at least, between the scene and a text, or the end of the page
 
 /**
- * The largest frame that fits everything that a scene can hold in a page with text at its left, wherever the camera
- * sways: against the right edge, and at the height that leaves it the most room.
- * What it can hold is a drum around the vertical axis, so the way the camera faces does not matter.
- * @param drum {radius, top}, on the floor
- * @param part {left, top, right, bottom} of the picture, from its middle
+ * The largest frame that fits a scene in a page with text at its left, wherever the camera sways: against the right
+ * edge, and at the height that leaves it the most room.
+ * What it takes goes all around the vertical axis, so the way the camera faces does not matter.
+ * @param whole [radius, height] of the outermost points of what has to be on the page
+ * @param rim the same of what no text may cover
+ * @param page {left, top, right, bottom} of the part of the picture where it goes, from its middle
  * @param texts {top, right, bottom} of each one, also from the middle: from the left edge to there, nothing is drawn
  */
-export function fit({ pitch, far }, target, { radius, top }, part, texts) {
-  const edge = [];
-  for (const tilt of [pitch, pitch + SWAY.pitch]) for (const near of [far, far * (1 - SWAY.far)]) {
+export function fit({ pitch, far }, target, whole, rim, page, texts) {
+  const part = { left: page.left + GAP, top: page.top + GAP, right: page.right - GAP, bottom: page.bottom - GAP };
+  const [edge, solid] = [[], []];
+  for (const tilt of [pitch, pitch + CALMER.pitch]) for (const near of [far, far * (1 - CALMER.far)]) {
     const view = orbit({ yaw: 0, pitch: tilt, near, far: near, follow: 0, frame: { focal: 1, centre: [0, 0] } });
-    for (let a = 0; a < 48; a++) for (const y of [0, top]) {
-      const angle = (a * Math.PI) / 24;
-      edge.push(project(view, target, [radius * Math.cos(angle), y, radius * Math.sin(angle)]));
-    }
+    const around = (into, points) => {
+      for (let a = 0; a < 120; a++) for (const [r, y] of points) into.push(project(view, target, [r * Math.cos((a * Math.PI) / 60), y, r * Math.sin((a * Math.PI) / 60)]));
+    };
+    around(edge, whole);
+    around(solid, rim);
   }
   const [xs, ys] = [0, 1].map((k) => edge.map((p) => p[k]));
   const [left, up, right, down] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   // Where the target may go with this focal length, from the highest place to the lowest.
   const places = (focal) => {
     const [x, high, low] = [part.right - focal * right, part.top - focal * up, part.bottom - focal * down];
-    const free = (y) => texts.every((t) => edge.every(([px, py]) => x + focal * px >= t.right || y + focal * py <= t.top || y + focal * py >= t.bottom));
+    const free = (y) => texts.every((t) => solid.every(([px, py]) => x + focal * px >= t.right + GAP || y + focal * py <= t.top - GAP || y + focal * py >= t.bottom + GAP));
     return Array.from({ length: 25 }, (_, k) => high + ((low - high) * k) / 24).filter(free).map((y) => [x, y]);
   };
   let [small, large] = [0, Math.min((part.right - part.left) / (right - left), (part.bottom - part.top) / (down - up))];
@@ -128,7 +135,7 @@ export async function eyeOf(lab, buffer) {
  * Following somebody, the camera stays behind them, facing where they are going. When it changes to another one, or
  * the one it follows starts again somewhere else, it glides there like a weight on a spring, and the faster it goes
  * the further it stands back, so that there is always something to see on the way.
- * Needs TARGET, STEP (seconds per step) and lookout(s:S)->vec3f: the point that somebody is heading for.
+ * Needs STEP (seconds per step) and lookout(s:S)->vec3f: the point that somebody is heading for.
  */
 export const aimWGSL = `
 const TURN=6.2831853;
@@ -147,7 +154,7 @@ fn turned(a:f32)->f32{return a-TURN*round(a/TURN);}
   let yaw=view.yaw+turned(c.heading+view.turn-view.yaw)*view.follow;
   let cy=cos(yaw); let sy=sin(yaw); let cp=cos(view.pitch); let sp=sin(view.pitch);
   c.right=vec3f(cy,0.0,-sy); c.up=vec3f(-sy*sp,cp,-cy*sp); c.ahead=vec3f(-sy*cp,-sp,-cy*cp);
-  c.focus=mix(TARGET,c.at,view.follow); c.dist=view.dist+0.4*length(c.speed)*view.follow; cam=c;
+  c.focus=mix(view.middle,c.at,view.follow); c.dist=view.dist+0.4*length(c.speed)*view.follow; cam=c;
 }`;
 
 export const spaceWGSL = `

@@ -5,7 +5,9 @@ import { CLEAR, EYE, aimWGSL, eyeWGSL, positions3D, spaceWGSL } from './space.js
 
 const TUBE = [40, 8]; // sides of a ring, around and across
 const TARGET = [0, 2.2, 0]; // the middle of the circuit
-const DRUM = { radius: 14, top: 6.7 }; // the rings of any circuit never leave it, and those that fly hardly do
+// How far from the middle, and how high, any ring reaches; and the same of nearly everybody who flies.
+const RIM = [[12.35, 5.4], [12.35, 1.8], [11.3, 6.5], [11.3, 0.7]];
+const DRUM = [[14, 0], [14, 6.7]];
 // Length of an arm: in metres, and the least in CSS pixels, to be seen from afar.
 const CROWD = [0.13, 2.2];
 const CHOSEN = [0.28, 10];
@@ -19,6 +21,7 @@ export default {
   // The first ring is always towards +x, and from this yaw everybody sets off near the middle of the picture.
   space: { yaw: 0.9, pitch: 0.27, near: 7, far: 33, tilt: 0.26, turn: 0 },
   drum: DRUM,
+  rim: RIM,
   target: TARGET,
   reaches: { crowd: CROWD.map((v) => v * 1.5), chosen: CHOSEN.map((v) => v * 1.5) }, // to the tip of the propellers
   light: true,
@@ -45,7 +48,6 @@ export default {
       { name: 'trail', type: 'array<vec4f>', size: (n) => (n * TRAIL.points + COMET.points) * 16 },
     ],
     types: `${eyeWGSL}
-const TARGET=vec3f(${TARGET});
 // Of each drone: where, when and how fast it last crashed, when it last appeared and crossed a ring, and how it was in the last picture.
 struct Mark { hit:vec3f, hit_at:u32, fall:vec3f, born:u32, pos:vec3f, ring:u32, vel:vec3f, crossed:u32, course:u32 };
 const STEP=0.02; // in seconds
@@ -108,8 +110,12 @@ fn seen_of(i:u32)->f32{
   return mix(1.0,there,view.follow);
 }
 /// A ring already crossed that is left between the camera and the chosen one thins out until it is gone.
+/// On the front page, at once: it would be left across the text. There, while the camera is still next to where they are
+/// born, only the first one is lit: the others would be under the title.
 fn passed(k:u32)->f32{
-  return mix(1.0,smoothstep(0.55,0.95,depth_of(ring_at(state[view.picked].course,k))/cam.dist),view.follow);
+  let opening=select(1.0-smoothstep(0.3,2.5,distance(view.middle,vec3f(${TARGET}))),1.0,k==next_ring());
+  let gone=select(vec2f(0.86,1.0),vec2f(0.55,0.95),view.marked==1u);
+  return opening*mix(1.0,smoothstep(gone.x,gone.y,depth_of(ring_at(state[view.picked].course,k))/cam.dist),view.follow);
 }
 
 // Light. All of it is drawn as soft spots and ribbons that add up.
@@ -200,7 +206,7 @@ fn puddle(v:u32,p:vec3f,size:f32,light:vec3f)->Glow{
   let p=state[i].pos; return puddle(v,p,0.7+0.7*p.y,vec3f(1.0,0.32,0.07)*0.007/(1.0+0.25*p.y*p.y));
 }
 @vertex fn ring_pool(@builtin(vertex_index) v:u32,@builtin(instance_index) k:u32)->Glow{
-  return puddle(v,ring_at(state[view.picked].course,k),3.0,ring_light(k)*0.22);
+  return puddle(v,ring_at(state[view.picked].course,k),3.0,ring_light(k)*(0.22*passed(k)));
 }
 
 fn sky(d:vec3f)->vec3f{

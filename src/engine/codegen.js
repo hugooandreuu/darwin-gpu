@@ -1,5 +1,5 @@
 // Turns an environment plus the user's choices into one compute shader.
-import { LARGEST, offsets } from './net.js';
+import { LARGEST, offsets, weightCount } from './net.js';
 
 const TYPES = { f32: [4, 4], u32: [4, 4], vec2f: [8, 8], vec3f: [12, 16], vec4f: [16, 16] }; // [size, alignment] in bytes
 
@@ -108,7 +108,16 @@ fn think(i:u32,obs:Obs)->Act{
 }`;
 }
 
-export const mutateWGSL = (W) => `
+/**
+ * Breeds the next population. With `crossover`, a child takes each hidden neuron whole, with every weight in and out of
+ * it, from one of two parents: those weights only make sense together, and mixing them one by one breaks what each
+ * parent had learned.
+ */
+export function mutateWGSL(shape, crossover = false) {
+  const { inputs: I, hidden: H } = shape;
+  const o = offsets(shape);
+  const W = weightCount(shape);
+  return `
 struct M { seed:u32, rate:f32, sigma:f32, n:u32 };
 @group(0) @binding(0) var<uniform> m:M;
 @group(0) @binding(1) var<storage,read> src:array<f32>;
@@ -116,11 +125,20 @@ struct M { seed:u32, rate:f32, sigma:f32, n:u32 };
 @group(0) @binding(3) var<storage,read> parent:array<u32>;
 fn hash(a:u32)->u32{var x=a;x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
 fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}
-@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3u){
+${crossover ? `// The hidden neuron that weight k belongs to. The biases of the outputs go together, as one more.
+fn neuron(k:u32)->u32{
+  if(k<${o.hiddenBias}u){return k/${I}u;}
+  if(k<${o.out}u){return k-${o.hiddenBias}u;}
+  if(k<${o.outBias}u){return (k-${o.out}u)%${H}u;}
+  return ${H}u;
+}
+` : ''}@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3u){
   let i=id.x; if(i>=m.n){return;}
   let elite=(parent[i]>>31u)==1u; let j=(parent[i]&0x7fffffffu)*${W}u;
-  for(var k=0u;k<${W}u;k++){
-    var x=src[j+k]; let r=hash((i*${W}u+k)^hash(m.seed));
+${crossover ? `  let pair=hash(i^hash(m.seed^0x1b873593u)); let other=(parent[hash(pair+1u)%m.n]&0x7fffffffu)*${W}u; // the parent of any other child
+` : ''}  for(var k=0u;k<${W}u;k++){
+${crossover ? `    let second=!elite&&(hash(pair^hash(neuron(k)+77u))&1u)==1u;
+    var x=src[select(j,other,second)+k];` : '    var x=src[j+k];'} let r=hash((i*${W}u+k)^hash(m.seed));
     if(!elite && unit(r)<m.rate){
       let u1=max(unit(hash(r^0x51ed270bu)),1e-6); let u2=unit(hash(r^0x2545f491u));
       x+=m.sigma*sqrt(-2.0*log(u1))*cos(6.2831853*u2);
@@ -128,3 +146,4 @@ fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}
     dst[i*${W}u+k]=clamp(x,-${LARGEST}.0,${LARGEST}.0);
   }
 }`;
+}

@@ -60,6 +60,7 @@ test('a drone gains next to nothing by crossing a ring or two, crashing and star
 
 for (const env of environments) {
   test(`${env.id} fulfils the environment contract`, () => {
+    assert.ok(Number.isInteger(env.episode / (env.heats ?? 1)), 'every heat lasts the same');
     for (const list of [env.sensors, env.actions, env.rewards]) {
       assert.ok(list.length);
       assert.equal(new Set(list.map((x) => x.id)).size, list.length);

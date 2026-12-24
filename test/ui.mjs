@@ -250,7 +250,7 @@ async function front() {
     return told;
   };
 
-  /** The points of the rings, as far out as a circuit can have them, that fall on a text or out of the page with the camera of now. */
+  /** With the camera of now, the points of the rings, as far out as a circuit can have them, that fall on a text or out of the page, and how much of its width a circuit of average size takes. */
   const covered = () => js(`(async () => {
     const [{ Stage }, { orbit, project }, { default: drone }] = await Promise.all(['ui/stage.js', 'render/space.js', 'render/drone.js'].map((f) => import('/src/' + f)));
     const draw = Stage.prototype.draw;
@@ -267,15 +267,21 @@ async function front() {
       const [x, down] = [px + canvas.left + canvas.width / 2, py + canvas.top + canvas.height / 2];
       if (x < 0 || x > innerWidth || down < 0 || down > innerHeight || texts.some((t) => x > t.left && x < t.right && down > t.top && down < t.bottom)) wrong.push([Math.round(x), Math.round(down)]);
     }
-    return wrong;
+    const across = [];
+    for (let k = 0; k < 8; k++) for (const side of [-1.1, 1.1]) {
+      const [c, s] = [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)];
+      across.push(project(view, drone.target, [9.5 * c - side * s, 3.6, 9.5 * s + side * c])[0]);
+    }
+    return { wrong, share: (Math.max(...across) - Math.min(...across)) / innerWidth };
   })()`);
 
   const told = await watch('front');
-  const under = await covered();
+  const { wrong: under, share } = await covered();
   check(!under.length, `front: the circuit is clear of the texts (${under.length} points covered)`);
+  check((await js('innerWidth')) === 1440 && share >= 0.5, `front: and it takes at least half of the width (${(share * 100).toFixed(1)} %)`);
   console.log(told.map((said) => `     ${said}`).join('\n'));
   check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
-  await until(`/generación 0, a estas alturas/.test(document.querySelector('#front-what').textContent)`);
+  await until(`/generación 0 eran/.test(document.querySelector('#front-what').textContent)`);
   const [now, , before] = (await text('#front-what')).match(/\d+(\.\d{3})*(?=[ .])/g).map((v) => +v.replace('.', ''));
   check((await generation()) >= 5 && now > 0, `front: nobody pressed anything and it has advanced. ${await story()}`);
   check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before})`);
@@ -285,11 +291,11 @@ async function front() {
   // The keyboard goes through what is on the front page and nothing else.
   await js(`document.activeElement.blur()`);
   const stops = [];
-  for (let k = 0; k < 5; k++) {
+  for (let k = 0; k < 6; k++) {
     await press('Tab', 9);
     stops.push(await focused());
   }
-  check(stops.join() === 'language,ride,front-play,to-lab,view', `front: the keyboard finds only what is there (${stops})`);
+  check(stops.join() === 'source,language,ride,front-play,to-lab,view', `front: the keyboard finds only what is there (${stops})`);
   check((await visible('#experiment, #mind, #tools, #challenges, #result, #play')).length === 0, 'front: the panels of the laboratory are away');
   const { nodes } = await send('Accessibility.getFullAXTree');
   const controls = nodes.filter((n) => !n.ignored && ['button', 'link', 'image', 'img', 'application', 'heading'].includes(n.role?.value));
@@ -352,7 +358,7 @@ async function front() {
   await size(390, 844, true);
   await send('Emulation.setTouchEmulationEnabled', { enabled: true });
   await watch('front-phone');
-  check(!(await covered()).length, 'front: nor does a text cover the circuit on a phone');
+  check(!(await covered()).wrong.length, 'front: nor does a text cover the circuit on a phone');
   check((await wide()) <= 390, 'front: nothing overflows on a phone');
   check(await js(`['#front-title', '#front-what', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= 844 && b.width > 0; })`), 'front: and everything fits without scrolling');
   await click('#ride');

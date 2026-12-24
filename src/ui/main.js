@@ -2,7 +2,8 @@
 import { Lab } from '../engine/lab.js';
 import { toONNX } from '../engine/onnx.js';
 import { environments } from '../envs/index.js';
-import { Renderer } from '../render/renderer.js';
+import { Renderer, scenes } from '../render/renderer.js';
+import { positions3D } from '../render/space.js';
 import { BrainView } from './brain.js';
 import { drawChart } from './chart.js';
 import { $, choice, press } from './dom.js';
@@ -46,20 +47,21 @@ async function build(env, options = {}, weights = null, stale = () => false) {
   return betweenFrames(async () => {
     if (late()) return false;
     const lab = await Lab.create(device, env, { population: phone ? 4096 : 8192, ...options });
+    const birth = scenes[env.id].space && (await positions3D(lab))(0);
     if (late()) {
       lab.destroy();
       return false;
     }
-    replace(env, lab, weights);
+    replace(env, lab, weights, birth);
     return true;
   }).catch(failed);
 }
 
-function replace(env, lab, weights) {
+function replace(env, lab, weights, birth) {
   const old = sessions.get(env.id);
   if (weights) lab.startFrom(weights);
   const renderer = new Renderer(device, lab.sim);
-  const next = { env, lab, renderer, camera: Stage.camera(env, renderer.scene), loaded: weights, goal: null, scores: null, champion: null };
+  const next = { env, lab, renderer, camera: Stage.camera(env, renderer.scene, birth), loaded: weights, goal: null, scores: null, champion: null };
   sessions.set(env.id, next);
   old?.renderer.destroy();
   old?.lab.destroy();
@@ -315,6 +317,7 @@ async function test() {
     showProgress();
   }
   showResult($('result'), session.env, session.scores);
+  $('result').scrollIntoView({ block: 'nearest' });
 }
 
 async function save(kind) {

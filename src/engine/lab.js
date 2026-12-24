@@ -19,6 +19,16 @@ const PICK_SEED = 0x70000000;
 const EVAL_SEED = 0x60000000;
 const FINALISTS = 16;
 
+/** Which of the `n` brains that `at` returns is the most like this one. An untouched copy is its own original. */
+function closest(brain, n, at) {
+  let [best, least] = [0, Infinity];
+  for (let i = 0; i < n; i++) {
+    const gap = at(i).reduce((sum, w, k) => sum + (w - brain[k]) ** 2, 0);
+    if (gap < least) [best, least] = [i, gap];
+  }
+  return best;
+}
+
 export class Lab {
   #ancestors = new WeakMap(); // champion → the brain of the first generation it descends from
 
@@ -72,8 +82,13 @@ export class Lab {
     this.top = null;
     this.untaught = false; // true if the first generation is made of random brains
     this.founders = null; // what each of them collected
-    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from
+    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from, by the first parent
     this.sim.reset({ seed: this.options.seed });
+  }
+
+  /** Times that everybody starts afresh in a generation, as the metric has to know. A trial always has a single one. */
+  get heats() {
+    return this.env.heats ?? 1;
   }
 
   /** Progress of the current generation, 0 to 1. */
@@ -105,7 +120,7 @@ export class Lab {
       generation: this.generation,
       best: fit[order[0]],
       mean: mean(fit),
-      metric: this.env.metric.of(this.#sum(totals), sim.n),
+      metric: this.env.metric.of(this.#sum(totals), sim.n * this.heats),
     };
     this.history.push(entry);
     const { roots } = this;
@@ -173,7 +188,7 @@ export class Lab {
     const { terms, env } = this;
     const { n } = this.sim;
     const usual = Object.fromEntries(env.rewards.map((r) => [r.id, r.weight]));
-    const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), 1));
+    const scores = Float32Array.from({ length: n }, (_, i) => env.metric.of(this.#sum(founders.subarray(i * terms.length, (i + 1) * terms.length)), this.heats));
     const finalists = [...new Set([scores, fitness(founders, terms, usual)].flatMap((s) => [...rank(s).subarray(0, FINALISTS)]))];
     return finalists[await this.#choose(Float32Array.from(finalists.flatMap((i) => [...at(i)])), (totals) => env.metric.of(this.#sum(totals), n))];
   }
@@ -197,7 +212,7 @@ export class Lab {
    * Scores a brain in worlds never used for training, against random ones and against the best of the
    * first generation: beating chance may take no learning, only thousands to choose from.
    * The brain it descends from takes the same exam, and counts as that best one if it does better:
-   * whoever adds nothing to its own ancestor has not learned.
+   * whoever adds nothing to its own ancestor has not learned. If it had two parents, so does the one it resembles the most.
    * `without` lists sensors to switch off, to see how much the brain relies on them.
    * @param brain as `champion` returned it: a copy has no known ancestor
    * @returns {{champion:number, random:number, first:number|null, without:Object<string,number>}} in the
@@ -222,7 +237,10 @@ export class Lab {
       const exam = (i) => (at(i).every((w, k) => w === brain[k]) ? out.champion : run(at(i)));
       const best = await this.#bestOfFirst(founders, at);
       out.first = await exam(best);
-      if (ancestor !== best) out.first = Math.max(out.first, await exam(ancestor));
+      // With two parents, `roots` only follows one of them, and a child may take after the other.
+      const kin = new Set([ancestor, this.env.crossover ? closest(brain, n, at) : ancestor]);
+      kin.delete(best);
+      for (const i of kin) out.first = Math.max(out.first, await exam(i));
     }
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));
     return out;
