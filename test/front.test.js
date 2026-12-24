@@ -45,7 +45,7 @@ test('each circuit is compared with the same one of generation 0', async () => {
   for (const [step, then] of [[120, 1], [EPISODE / 2 + 120, 3]]) {
     lab.sim.step = 30 * EPISODE + step;
     await front.enter();
-    assert.equal(said(), `4 of 4 have flown through a ring and are still flying. In generation 0, by this point, ${then}.`);
+    assert.equal(said(), `4 of 4 have flown through a ring and are still flying. In generation 0 it was ${then}.`);
   }
   lab.epoch++; // started over: that generation 0 is gone
   await front.enter();

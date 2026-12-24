@@ -19,7 +19,7 @@ export function orbit({ yaw, pitch, near, far, follow, frame }, width, height) {
   };
 }
 
-const lens = (width, height) => Math.min(width * 1.15, height * 1.7);
+const lens = (width, height) => Math.min(width, height * 1.7);
 
 /** The frame that puts the target in the middle of a part of the picture: {left, top, right, bottom} from its middle. */
 export function within({ left, top, right, bottom }) {

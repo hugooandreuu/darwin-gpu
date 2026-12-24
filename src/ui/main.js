@@ -317,6 +317,7 @@ async function test() {
     showProgress();
   }
   showResult($('result'), session.env, session.scores);
+  $('result').scrollIntoView({ block: 'nearest' });
 }
 
 async function save(kind) {

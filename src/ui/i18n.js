@@ -1,7 +1,7 @@
 // Interface texts. Environments bring their own, already in both languages.
 const texts = {
   frontTitle: { es: 'Nadie les ha enseñado a volar', en: 'Nobody taught them to fly' },
-  ride: { es: 'Súbete a un dron', en: 'Get on a drone' },
+  ride: { es: 'Súbete a un dron', en: 'Ride a drone' },
   getOff: { es: 'Bájate del dron', en: 'Get off the drone' },
   fly: { es: 'Échalos a volar', en: 'Let them fly' },
   toLab: { es: 'Abrir el laboratorio', en: 'Open the laboratory' },
@@ -25,13 +25,18 @@ const texts = {
   whatStart: { es: 'Salen {n} drones, crías de los mejores de la anterior.', en: '{n} drones set off, offspring of the best ones before them.' },
   whatNow: { es: '{c} de {n} ya han cruzado un aro y siguen volando.', en: '{c} of {n} have flown through a ring and are still flying.' },
   whatNowOne: { es: 'Uno de {n} ya ha cruzado un aro y sigue volando.', en: 'One of {n} has flown through a ring and is still flying.' },
-  whatThen: { es: 'En la generación 0, a estas alturas, {c}.', en: 'In generation 0, by this point, {c}.' },
+  whatThen: { es: 'En la generación 0 eran {c}.', en: 'In generation 0 it was {c}.' },
   aboardNone: { es: 'Todavía no ha cruzado ningún aro.', en: 'It has not flown through any ring yet.' },
   aboardAgain: { es: 'Circuito nuevo: empieza otra vez de cero.', en: 'A new circuit: it starts again from zero.' },
   aboardOne: { es: 'Ya ha cruzado un aro.', en: 'It has flown through one ring.' },
   aboardMany: { es: 'Lleva {r} aros seguidos.', en: 'It has flown through {r} rings in a row.' },
   aboardLost: { es: 'El otro se ha estrellado y has saltado a este.', en: 'The other one crashed and you jumped to this one.' },
-  stripKey: { es: 'Cada raya es una generación. Más alta, más aros seguidos.', en: 'Each mark is a generation. The taller, the more rings in a row.' },
+  aboardCrashed: { es: 'Se ha estrellado y vuelve a salir.', en: 'It crashed and has set off again.' },
+  stripKey: {
+    es: 'No es un vídeo: se entrenan ahora mismo en tu gráfica. Cada raya es una generación, y más alta es más aros seguidos.',
+    en: 'This is not a video: they are training right now on your graphics card. Each mark is a generation, and taller means more rings in a row.',
+  },
+  aboardKey: { es: 'El aro verde es el siguiente. Las chispas rojas son choques.', en: 'The green ring is the next one. The red sparks are crashes.' },
   strip: { es: 'Aros seguidos de cada generación. Todavía no ha terminado ninguna.', en: 'Rings in a row of each generation. None has finished yet.' },
   stripLive: {
     es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera y {now} en la última, tras {g} generaciones.',
@@ -93,8 +98,8 @@ const texts = {
     en: 'Generation 0: everybody descends from the brain you loaded.',
   },
   statusLive: {
-    es: 'Generación {g}: {now} {metric}. En la primera, {first}.',
-    en: 'Generation {g}: {now} {metric}. In the first one, {first}.',
+    es: 'Generación {g}: {now} {metric}, de media entre todos. En la primera, {first}.',
+    en: 'Generation {g}: {now} {metric}, on average among all. In the first one, {first}.',
   },
   chart: { es: 'Curva de aprendizaje', en: 'Learning curve' },
   chartEmpty: { es: 'La curva empieza al acabar la primera generación', en: 'The curve starts when the first generation ends' },
@@ -123,11 +128,11 @@ const texts = {
   undo: { es: 'Dejarlo como estaba', en: 'Leave it as it was' },
   needOne: { es: 'Necesita al menos un sentido y una acción.', en: 'It needs at least one sense and one action.' },
 
-  mindBest: { es: 'El cerebro de la mejor de la última generación', en: 'The brain of the last generation’s best' },
+  mindBest: { es: 'El cerebro de la mejor IA de la última generación', en: 'The brain of the last generation’s best' },
   mindLoaded: { es: 'El cerebro que has cargado', en: 'The brain you loaded' },
   mindFirst: { es: 'Un cerebro al azar', en: 'A random brain' },
   mindOther: { es: 'El cerebro de la IA nº {i}', en: 'The brain of AI no. {i}' },
-  mindNote: { es: 'Lo que nota, piensa y hace ahora mismo. Toca otra en el mundo para ver la suya.', en: 'What it notices, thinks and does right now. Tap another one in the world to see theirs.' },
+  mindNote: { es: 'Lo que nota, piensa y hace ahora mismo. Toca otra IA en el mundo para ver el suyo.', en: 'What it notices, thinks and does right now. Tap another one in the world to see theirs.' },
   brain: { es: 'Red neuronal en directo: sentidos, neuronas y acciones', en: 'Live neural network: senses, neurons and actions' },
   plus: { es: 'valor positivo', en: 'positive value' },
   minus: { es: 'valor negativo', en: 'negative value' },
@@ -162,8 +167,8 @@ const texts = {
     en: 'Your AI beats chance: {a} {metric} against {b}.',
   },
   verdictLearned: {
-    es: 'Tu IA ha aprendido: {a} {metric}. Al azar son {b}, y la mejor de la primera generación sacaba {f}.',
-    en: 'Your AI has learned: {a} {metric}. Chance gets {b}, and the best of the first generation got {f}.',
+    es: 'Tu mejor IA ha aprendido: {a} {metric}. Al azar son {b}, y la mejor de la primera generación sacaba {f}.',
+    en: 'Your best AI has learned: {a} {metric}. Chance gets {b}, and the best of the first generation got {f}.',
   },
   verdictChosen: {
     es: 'Tu IA supera al azar: {a} {metric} frente a {b}. Pero la mejor de la primera generación ya sacaba {f}: evolucionar ha añadido poco.',

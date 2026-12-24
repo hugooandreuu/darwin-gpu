@@ -46,6 +46,8 @@ button.main:hover { background: #ff9041; border-color: #b34c06; }
 
 header { display: flex; align-items: center; gap: 12px 28px; padding: 12px 20px; }
 header .quiet { margin-left: auto; }
+header #source, header #language { margin-inline: 0; }
+header #source { margin-left: auto; }
 
 #lab { display: grid; gap: 0 26px; padding: 0 20px 20px; grid-template: "stage" auto "mind" auto "experiment" auto / minmax(0, 1fr); }
 #stage { grid-area: stage; display: flex; flex-direction: column; min-width: 0; }
@@ -138,8 +140,11 @@ td i { display: block; height: 12px; min-width: 2px; background: #8d7c6d; }
   #experiment, #mind { overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; padding: 0 10px 0 2px; }
   #experiment > *, #mind > * { flex: none; }
 }
+#source span { white-space: pre; }
+@media (max-width: 1159px) { #source span { display: none; } }
 @media (max-width: 759px) {
-  header { flex-wrap: wrap; padding: 12px 14px; }
+  header { flex-wrap: wrap; gap: 12px; padding: 12px 14px; }
+  header h1 { font-size: 20px; }
   header .tabs { order: 3; flex: 1 1 100%; }
   header .tabs button { white-space: normal; min-width: min-content; padding-inline: 6px; line-height: 1.15; }
   #lab { padding: 0 14px 28px; row-gap: 32px; }
@@ -162,7 +167,6 @@ a.quiet { display: inline-flex; align-items: center; min-height: 40px; white-spa
 body:not(.front) #front, .front #to-front, .front #challenges, .front #experiment, .front #mind, .front #stage > :not(#world), .front #tools, .front #zoom { display: none; }
 body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column; background: #0d100f; }
 .front header { position: relative; z-index: 1; padding: 20px 32px 0; }
-.front header .quiet { margin-right: 0; }
 .front #lab { flex: 1; display: flex; gap: 0; padding: 0; }
 .front #stage { display: block; }
 .front #world { position: fixed; inset: 0; min-height: 0; height: auto; }

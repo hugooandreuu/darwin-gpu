@@ -6,10 +6,12 @@ import { count, local, t } from './i18n.js';
 const SECOND = 60; // steps
 const FIRST_LOOK = 4 * SECOND; // of generation 0, where all they do is crash; of the others, until they change circuit
 const STILL = 3 * SECOND; // with reduced motion, the picture that waits shows them this far into generation 0
+const SPREAD = 0.75 * SECOND; // they all set off from one point: the first picture waits until they are seen to be many
 const FIRST_RIDE = 10 * SECOND; // aboard in generation 0; in the others, until it ends
 const LAPSE = 30; // generations in each time-lapse
 const LAPSE_LIMIT = 12000; // ms: on a slow graphics card it covers fewer generations, but never takes longer
 const MOMENT = 7 * SECOND; // the time-lapse shows this moment of every generation, so what changes is how far they get
+const NEWS = 3 * SECOND; // how long a crash is told
 const SLOTS = 60; // generations that fit in the strip before it starts to shrink
 const EDGE = 10; // px that the scene leaves around it
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -57,8 +59,7 @@ export class Front {
     this.show();
     const { lab } = this.current();
     if (lab.sim.step) return this.#count(); // it may be paused, and then nobody else would count
-    if (this.playing()) return;
-    await this.run(STILL); // at the start they are all in one point
+    await this.run(this.playing() ? SPREAD : STILL);
     if (this.on && lab === this.current().lab) this.#look();
   }
 
@@ -82,7 +83,7 @@ export class Front {
       else if (lab.generation >= this.target || performance.now() - this.since > LAPSE_LIMIT) this.#look();
       return this.show();
     }
-    if (!this.age) this.rings = null; // off again on another circuit: nobody has crashed
+    if (!this.age) this.rings = this.crash = null; // off again on another circuit: nobody has crashed
     if (this.time % SECOND === 0 && (this.target === null || !lab.generation)) await this.#count();
     if (this.target !== null) return;
     const seen = this.time - this.from;
@@ -93,7 +94,7 @@ export class Front {
   /** Someone has chosen a drone by hand: it is the one to stay with. */
   chosen() {
     this.byHand = true;
-    this.lost = false;
+    this.crash = null;
     this.show();
   }
 
@@ -115,6 +116,7 @@ export class Front {
     $('front-play').hidden = !playing;
     $('front-when').textContent = !playing ? t('whenPaused', values) : t(this.lapse ? 'whenLapse' : aboard ? 'whenAboard' : 'whenReal', { ...values, i: count(camera.picked + 1) });
     $('front-what').textContent = this.#what(aboard, values, loaded, lab);
+    $('strip-key').textContent = t(aboard ? 'aboardKey' : 'stripKey');
     this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
@@ -129,7 +131,7 @@ export class Front {
     if (aboard) {
       const rings = this.rings?.[this.current().camera.picked] ?? 0;
       const has = t(rings === 0 ? (this.age < this.time ? 'aboardAgain' : 'aboardNone') : rings === 1 ? 'aboardOne' : 'aboardMany', { r: count(rings) });
-      return this.lost ? `${t('aboardLost')} ${has}` : has;
+      return this.crash ? `${t(this.crash.jumped ? 'aboardLost' : 'aboardCrashed')} ${has}` : has;
     }
     if (!lab.generation) return t(loaded ? 'whatLoaded' : 'whatFirst', values);
     if (!this.crossed) return t('whatStart', values);
@@ -145,7 +147,7 @@ export class Front {
     this.from = this.time;
     this.rings = null;
     this.crossed = 0;
-    this.lost = false;
+    this.crash = null;
     // Whoever is aboard goes on with the best one of the generation before, which survives in the first place.
     if (camera.follow && !this.time) Object.assign(camera, { picked: 0 }), (this.byHand = false);
   }
@@ -176,14 +178,13 @@ export class Front {
     this.crossed = rings.reduce((sum, r) => sum + (r > 0), 0);
     this.second = second;
     if (!lab.generation && Number.isInteger(second)) this.#firsts(lab)[second] ??= this.crossed;
-    if (camera.follow && !this.lapse && !this.byHand) {
+    if (camera.follow && !this.lapse) {
       const mine = rings[camera.picked];
       const crashed = mine < (before?.[camera.picked] ?? 0);
       const best = this.#best();
-      if (crashed || (!mine && rings[best] > 1)) {
-        camera.picked = best;
-        this.lost = crashed;
-      } else if (mine > (before?.[camera.picked] ?? 0)) this.lost = false;
+      if (crashed) this.crash = { at: this.time, jumped: !this.byHand };
+      else if (this.crash && this.time - this.crash.at >= NEWS) this.crash = null;
+      if (!this.byHand && (crashed || (!mine && rings[best] > 1))) camera.picked = best;
     }
     this.show();
   }
@@ -197,7 +198,8 @@ export class Front {
     const { camera } = this.current();
     camera.follow = !camera.follow;
     if (camera.follow) {
-      this.byHand = this.lost = false;
+      this.byHand = false;
+      this.crash = null;
       camera.picked = this.rings ? this.#best() : 0;
     }
     this.show();
