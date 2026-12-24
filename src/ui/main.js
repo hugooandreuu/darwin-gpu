@@ -491,7 +491,7 @@ async function start() {
   device.lost.then(() => showProblem('lost'));
   device.onuncapturederror = ({ error }) => failed(error); // running out of memory, for one, does not throw
 
-  stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing) });
+  stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing), rooms: () => front.rooms });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
   new ResizeObserver(() => session && showChart()).observe($('chart'));
   build(environments[0]);

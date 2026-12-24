@@ -12,15 +12,16 @@ const LAPSE = 30; // generations in each time-lapse
 const LAPSE_LIMIT = 12000; // ms: on a slow graphics card it covers fewer generations, but never takes longer
 const MOMENT = 7 * SECOND; // the time-lapse shows this moment of every generation, so what changes is how far they get
 const SLOTS = 60; // generations that fit in the strip before it starts to shrink
+const EDGE = 16; // px that the scene leaves around it
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Front {
   /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused */
   constructor({ current, playing, play, run }) {
-    Object.assign(this, { current, playing, run, on: false, target: null });
+    Object.assign(this, { current, playing, run, on: false, target: null, rooms: null });
     this.firsts = new WeakMap(); // laboratory → how many had crossed a ring at each second of its generation 0
     $('ride').onclick = () => (this.playing() ? this.#ride() : play());
-    new ResizeObserver(() => this.on && this.current() && this.#strip()).observe($('strip'));
+    new ResizeObserver(() => this.on && this.current() && (this.#measure(), this.#strip())).observe($('strip'));
   }
 
   /** True during a time-lapse. */
@@ -57,7 +58,7 @@ export class Front {
 
   leave() {
     this.on = false;
-    this.target = null;
+    this.target = this.rooms = null;
   }
 
   /** How many of these steps can run before there is something to count or to show. */
@@ -107,6 +108,7 @@ export class Front {
     $('front-play').hidden = !playing;
     $('front-when').textContent = !playing ? t('whenPaused', values) : t(this.lapse ? 'whenLapse' : aboard ? 'whenAboard' : 'whenReal', { ...values, i: count(camera.picked + 1) });
     $('front-what').textContent = this.#what(aboard, values, loaded, lab);
+    this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
     const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse}`;
@@ -187,6 +189,21 @@ export class Front {
       camera.picked = this.rings ? this.#best() : 0;
     }
     this.show();
+  }
+
+  /** Finds out where the texts are, for the scene to go around them. */
+  #measure() {
+    const [w, h] = [document.documentElement.clientWidth, innerHeight];
+    const words = document.createRange(); // the title's box is wider than its words
+    words.selectNodeContents($('front-title'));
+    const [title, story, actions, key, head] = [words, $('story'), $('front-actions'), $('strip-key'), document.querySelector('header')].map((of) => {
+      const { top, right, bottom } = of.getBoundingClientRect();
+      return { top: top + scrollY - h / 2 - EDGE / 2, right: right - w / 2 + EDGE, bottom: bottom + scrollY - h / 2 + EDGE / 2 };
+    });
+    const part = { left: EDGE - w / 2, top: head.bottom, right: w / 2 - EDGE };
+    const texts = [title, { ...actions, top: story.top, right: Math.max(story.right, actions.right) }];
+    const rooms = { far: { ...part, bottom: key.top }, texts, near: { ...part, bottom: story.top } }; // on board there is no title
+    if (JSON.stringify(rooms) !== JSON.stringify(this.rooms)) this.rooms = rooms;
   }
 
   /** One mark per generation: the higher, the more rings in a row. */

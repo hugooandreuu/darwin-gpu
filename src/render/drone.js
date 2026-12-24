@@ -1,10 +1,11 @@
 // The circuit at dusk, from a camera that you can turn. While training, everybody flies the same rings.
 // Each drone leaves a trail of light: ember red if it has crossed no ring, gold if it has crossed many, and
 // white-hot just after crossing one. Whoever crashes bursts into red sparks. The chosen one's trail is longer.
-import { CLEAR, positions3D, spaceWGSL } from './space.js';
+import { CLEAR, EYE, aimWGSL, eyeWGSL, positions3D, spaceWGSL } from './space.js';
 
 const TUBE = [40, 8]; // sides of a ring, around and across
 const TARGET = [0, 2.2, 0]; // the middle of the circuit
+const DRUM = { radius: 14, top: 6.7 }; // the rings of any circuit never leave it, and those that fly hardly do
 // Length of an arm: in metres, and the least in CSS pixels, to be seen from afar.
 const CROWD = [0.13, 2.2];
 const CHOSEN = [0.28, 10];
@@ -14,7 +15,10 @@ const COMET = { points: 128, every: 2 };
 const AURA = 48; // sides of the light around a ring
 
 export default {
-  space: { yaw: 0.5, pitch: 0.27, near: 6, far: 33 },
+  // `tilt` and `turn`: how much from above and from how far to one side the camera looks at who it follows, from behind.
+  // The first ring is always towards +x, and from this yaw everybody sets off near the middle of the picture.
+  space: { yaw: 0.9, pitch: 0.27, near: 7, far: 33, tilt: 0.26, turn: 0 },
+  drum: DRUM,
   target: TARGET,
   reaches: { crowd: CROWD.map((v) => v * 1.5), chosen: CHOSEN.map((v) => v * 1.5) }, // to the tip of the propellers
   light: true,
@@ -36,10 +40,12 @@ export default {
 
   memory: {
     buffers: [
+      EYE,
       { name: 'marks', type: 'array<Mark>', size: (n) => n * 80 },
       { name: 'trail', type: 'array<vec4f>', size: (n) => (n * TRAIL.points + COMET.points) * 16 },
     ],
-    types: `
+    types: `${eyeWGSL}
+const TARGET=vec3f(${TARGET});
 // Of each drone: where, when and how fast it last crashed, when it last appeared and crossed a ring, and how it was in the last picture.
 struct Mark { hit:vec3f, hit_at:u32, fall:vec3f, born:u32, pos:vec3f, ring:u32, vel:vec3f, crossed:u32, course:u32 };
 const STEP=0.02; // in seconds
@@ -73,16 +79,38 @@ fn write(base:u32,points:u32,every:u32,s:S,m:Mark,anew:bool,jumped:bool){
     m.born=view.step; m.crossed=view.step-LONG_AGO;
   }else if(!anew&&s.ring>m.ring){m.crossed=view.step;}
   write(i*${TRAIL.points}u,${TRAIL.points}u,${TRAIL.every}u,s,m,anew,jumped);
-  if(i==view.picked){write(n*${TRAIL.points}u,${COMET.points}u,${COMET.every}u,s,m,anew,jumped);}
+  if(i==view.picked){
+    // If the trail that is kept did not end where this one was, it is that of whoever was followed before: it is cut there.
+    let base=n*${TRAIL.points}u; let last=trail[base+((view.step-view.gap)/${COMET.every}u)%${COMET.points}u].xyz;
+    let other=!anew&&distance(last,m.pos)>1.0; var since=m; if(other){since.born=view.step;}
+    write(base,${COMET.points}u,${COMET.every}u,s,since,anew,jumped||other);
+  }
   m.pos=s.pos;m.vel=s.vel;m.ring=s.ring;m.course=s.course; marks[i]=m;
-}`,
+}
+/// The next ring, or already the one after it while crossing it.
+fn lookout(s:S)->vec3f{
+  let next=ring_at(s.course,s.ring%RINGS); let after=ring_at(s.course,(s.ring+1u)%RINGS);
+  return mix(after,next,smoothstep(0.0,5.0,distance(s.pos,next)));
+}
+${aimWGSL}`,
   },
 
   wgsl: `
-const TARGET=vec3f(${TARGET}); const NEXT=vec3f(0.20,0.85,0.62); const DUSK=vec2f(-0.30,-0.954);
+const NEXT=vec3f(0.20,0.85,0.62); const DUSK=vec2f(-0.644,-0.765);
 const NOWHERE=vec4f(0.0,0.0,-1.0,1.0); const FIELD=20.0; // half the side of the floor that is lit
 ${spaceWGSL}
 fn next_ring()->u32{return state[view.picked].ring%RINGS;}
+/// How much is seen of somebody other than the one being followed. Of the rest only a few stay, as company:
+/// none between the camera and the chosen one, nor right next to it.
+fn seen_of(i:u32)->f32{
+  let p=state[i].pos; let there=select(0.0,1.0,i%${CLEAR.few}u==0u)*smoothstep(${CLEAR.camera},${CLEAR.camera}*1.25,depth_of(p)/cam.dist)
+    *smoothstep(${CLEAR.followed},${CLEAR.followed}*1.6,distance(p,state[view.picked].pos));
+  return mix(1.0,there,view.follow);
+}
+/// A ring already crossed that is left between the camera and the chosen one thins out until it is gone.
+fn passed(k:u32)->f32{
+  return mix(1.0,smoothstep(0.55,0.95,depth_of(ring_at(state[view.picked].course,k))/cam.dist),view.follow);
+}
 
 // Light. All of it is drawn as soft spots and ribbons that add up.
 struct Glow { @builtin(position) at:vec4f, @location(0) uv:vec2f, @location(1) light:vec3f };
@@ -97,12 +125,12 @@ fn ribbon(p:vec3f,along:vec3f,side:f32,width:f32,light:vec3f)->Glow{
 }
 fn spot(p:vec3f,uv:vec2f,size:f32,light:vec3f)->Glow{
   let d=depth_of(p); let r=max(size,1.5*min(view.scale,1.7)*d/view.focal); let seen=clear(p,d);
-  return Glow(project(p+(view.right*uv.x+view.up*uv.y)*(r*step(1e-3,seen))),uv,light*(size*size/(r*r))*seen);
+  return Glow(project(p+(cam.right*uv.x+cam.up*uv.y)*(r*step(1e-3,seen))),uv,light*(size*size/(r*r))*seen);
 }
 /// Light fades with distance, and near the camera, where it would blind it.
 fn clear(p:vec3f,depth:f32)->f32{
-  let near=select(1.5,view.dist*0.8,view.follow==1u);
-  return exp(-max(depth-8.0,0.0)*0.012)*smoothstep(near*0.5,near*1.3,depth)*select(1.0,0.45,view.follow==1u);
+  let near=mix(1.5,view.dist*0.8,view.follow);
+  return exp(-max(depth-8.0,0.0)*0.012)*smoothstep(near*0.5,near*1.3,depth)*mix(1.0,0.45,view.follow);
 }
 /// The floor is polished: it gives back a little of the light close to it.
 fn mirrored(p:vec3f,second:bool)->vec4f{return select(vec4f(p,1.0),vec4f(p.x,-p.y,p.z,0.20*exp(-p.y*0.45)),second);}
@@ -127,10 +155,11 @@ fn bit(i:u32,base:u32,points:u32,every:u32,k:u32)->Bit{
 }
 @vertex fn wake(@builtin(vertex_index) v:u32,@builtin(instance_index) j:u32)->Glow{
   let n=arrayLength(&state); let i=j%n; let b=bit(i,i*${TRAIL.points}u,${TRAIL.points}u,${TRAIL.every}u,v/2u);
-  // From inside the swarm there are many large trails on screen: their reflections, hardly seen there, are left out.
-  if(b.p.w<0.0||(view.follow==0u&&i==view.picked)||(view.follow==1u&&j>=n)){return Glow(project(b.p.xyz),vec2f(0.0),vec3f(0.0));}
+  // From on board their reflections are hardly seen, so they are left out. The chosen one has a trail of its own.
+  let much=seen_of(i)*select(1.0,1.0-view.follow,j>=n);
+  if(b.p.w<0.0||i==view.picked||much<0.01){return Glow(project(b.p.xyz),vec2f(0.0),vec3f(0.0));}
   let m=mirrored(b.p.xyz,j>=n); let flip=vec3f(1.0,select(1.0,-1.0,j>=n),1.0);
-  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,0.035,heat(b.p.w)*(0.12*m.w*b.left*b.left));
+  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,0.035,heat(b.p.w)*(0.12*m.w*b.left*b.left*much));
 }
 @vertex fn comet(@builtin(vertex_index) v:u32,@builtin(instance_index) j:u32)->Glow{
   let b=bit(view.picked,arrayLength(&state)*${TRAIL.points}u,${COMET.points}u,${COMET.every}u,v/2u);
@@ -139,11 +168,12 @@ fn bit(i:u32,base:u32,points:u32,every:u32,k:u32)->Bit{
   let before=f32(view.step-marks[view.picked].born)<(1.0-b.left)*${COMET.points * COMET.every}.0; // of an attempt that has ended
   if(b.p.w<0.0||before||!mine){return Glow(project(b.p.xyz),vec2f(0.0),vec3f(0.0));}
   let m=mirrored(b.p.xyz,j==1u); let flip=vec3f(1.0,select(1.0,-1.0,j==1u),1.0);
-  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,0.02+0.07*b.left,vec3f(1.5,1.05,0.55)*m.w*b.left);
+  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,(0.02+0.07*b.left)*mix(1.0,0.5,view.follow),vec3f(1.5,1.05,0.55)*(m.w*b.left*mix(1.0,2.0,view.follow)));
 }
 @vertex fn lamp(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Glow{
   let m=marks[i]; let w=f32(min(m.ring,30u))+0.95*exp(-f32(min(view.step-m.crossed,999u))/11.0);
-  return spot(state[i].pos,square(v)*2.0-1.0,0.10,heat(w)*0.30);
+  let much=select(seen_of(i),1.0+2.5*view.follow,i==view.picked); if(much<0.01){return DARK;}
+  return spot(state[i].pos,square(v)*2.0-1.0,0.10,heat(w)*0.30*much);
 }
 /// A crash: a flash and five sparks that fall.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Glow{
@@ -160,7 +190,7 @@ fn ring_light(k:u32)->vec3f{return select(vec3f(0.30,0.20,0.12),NEXT*1.1,k%RINGS
 @vertex fn aura(@builtin(vertex_index) v:u32,@builtin(instance_index) k:u32)->Glow{
   let course=state[view.picked].course; let axis=ring_axis(course,k); let side=vec3f(axis.z,0.0,-axis.x);
   let a=f32(v/2u)*6.2831853/${AURA}.0; let m=mirrored(ring_at(course,k)+(side*cos(a)+vec3f(0.0,sin(a),0.0))*(HOLE+0.08),k>=RINGS);
-  return ribbon(m.xyz,vec3f(0.0,select(1.0,-1.0,k>=RINGS)*cos(a),0.0)-side*sin(a),f32(v&1u)*2.0-1.0,0.30,ring_light(k)*m.w);
+  return ribbon(m.xyz,vec3f(0.0,select(1.0,-1.0,k>=RINGS)*cos(a),0.0)-side*sin(a),f32(v&1u)*2.0-1.0,0.30,ring_light(k)*(m.w*passed(k%RINGS)));
 }
 /// The light that falls on the floor, seen from above.
 fn puddle(v:u32,p:vec3f,size:f32,light:vec3f)->Glow{
@@ -188,33 +218,42 @@ fn grain(at:vec2f)->f32{return (fract(52.9829189*fract(dot(floor(at),vec2f(0.067
   let line=(1.0-smoothstep(vec2f(0.0),blur*1.2,abs(fract(p/2.0+0.5)-0.5)*2.0))*(1.0-smoothstep(vec2f(0.3),vec2f(1.2),blur));
   let light=textureSampleLevel(floor_map,smooth_one,vec2f(p.x,-p.y)/FIELD*0.5+0.5,0.0).rgb*step(max(abs(p.x),abs(p.y)),FIELD);
   let lines=max(line.x,line.y); let graze=pow(1.0-abs(d.y)/length(d),6.0);
-  let c=vec3f(0.026,0.021,0.021)+0.035*lines+(1.0-exp(-light))*(0.42+0.9*lines)+far_away*graze*0.5;
+  let c=vec3f(0.026,0.021,0.021)+0.035*lines+soft(light)*(0.42+0.9*lines)+far_away*graze*0.5;
   return vec4f(mix(far_away,c,exp(-max(t-14.0,0.0)*0.022))+grain(at.xy),1.0);
 }
 
 struct Paint { @builtin(position) at:vec4f, @location(0) colour:vec3f, @location(1) normal:vec3f, @location(2) disc:vec3f, @location(3) depth:f32 };
 fn painted(f:Paint,alpha:f32)->vec4f{
-  // Propellers seen from close by: two blades and the circle they draw.
-  let r=length(f.disc.xy); let blade=abs(sin(atan2(f.disc.y,f.disc.x)+f32(view.step)*0.9));
-  if(f.disc.z>0.5&&r<0.90&&blade>0.30&&r>0.16){discard;}
+  // Propellers seen from close by: two blades and the circle that they draw.
+  let r=length(f.disc.xy); let a=f32(view.step)*0.9; let off=abs(f.disc.x*sin(a)-f.disc.y*cos(a));
+  if(f.disc.z>0.5&&(r>0.866||(r<0.74&&off>0.10&&r>0.14))){discard;}
   return vec4f(haze(lit(f.colour,normalize(f.normal)),f.depth),alpha);
 }
 @fragment fn paint(f:Paint)->@location(0) vec4f{return painted(f,1.0);}
-/// In front of the light, which would tint it like the rest.
-@fragment fn paint_first(f:Paint)->@location(0) vec4f{return painted(f,0.0);}
+/// In front of the light, which would tint it like the rest. The sunset lights its edges.
+@fragment fn paint_first(f:Paint)->@location(0) vec4f{
+  let plain=painted(f,0.0); let n=normalize(f.normal); let to=normalize(ray(f.at));
+  let edge=pow(1.0-abs(dot(n,to)),3.0)*max(0.35+dot(n,normalize(vec3f(DUSK.x,0.5,DUSK.y))),0.0);
+  let solid=f.colour*(0.52+0.62*max(dot(n,SUN),0.0)+0.16*n.y)+vec3f(1.0,0.45,0.14)*edge;
+  return vec4f(mix(plain.rgb,solid,view.follow),0.0);
+}
 
+/// As if it were closer, so that what is in front does not cover it.
+fn closer(p:vec3f,times:f32)->vec4f{var at=project(p); at.z*=times; return at;}
 @vertex fn hoop(@builtin(vertex_index) v:u32,@builtin(instance_index) k:u32)->Paint{
   let course=state[view.picked].course; let centre=ring_at(course,k); let axis=ring_axis(course,k);
   let side=vec3f(axis.z,0.0,-axis.x); let q=square(v);
-  let ahead=(k+RINGS-next_ring())%RINGS; let colour=select(vec3f(1.15,1.05,0.90),NEXT*1.7,ahead==0u);
+  let ahead=(k+RINGS-next_ring())%RINGS; let colour=select(vec3f(1.15,1.05,0.90)*mix(1.0,0.55,view.follow),NEXT*1.7,ahead==0u);
+  let thick=passed(k); if(thick<0.02){return Paint(NOWHERE,colour,colour,colour,0.0);}
+  let first=select(1.0,mix(1.0,1.6,view.follow),ahead==0u); // on board, nobody cuts the ring to cross
   if(v>=${TUBE[0] * TUBE[1] * 6}u){ // its post
-    let p=vec3f(centre.x,q.y*(centre.y-HOLE),centre.z)+view.right*(q.x-0.5)*0.07;
-    return Paint(project(p),colour*0.55,vec3f(0.0,1.0,0.0),vec3f(0.0),depth_of(p));
+    let p=vec3f(centre.x,q.y*(centre.y-HOLE),centre.z)+cam.right*(q.x-0.5)*0.07*thick;
+    return Paint(closer(p,first),colour*0.55,vec3f(0.0,1.0,0.0),vec3f(0.0),depth_of(p));
   }
   let cell=v/6u; let a=(f32(cell/${TUBE[1]}u)+q.x)*6.2831853/${TUBE[0]}.0; let b=(f32(cell%${TUBE[1]}u)+q.y)*6.2831853/${TUBE[1]}.0;
   let out=side*cos(a)+vec3f(0.0,sin(a),0.0); let normal=out*cos(b)+axis*sin(b);
-  let p=centre+out*(HOLE+0.08)+normal*0.08;
-  return Paint(project(p),colour,normal,vec3f(0.0),depth_of(p));
+  let p=centre+out*(HOLE+0.08)+normal*0.08*thick;
+  return Paint(closer(p,first),colour,normal,vec3f(0.0),depth_of(p));
 }
 
 struct Part { p:vec3f, normal:vec3f, disc:vec2f, tone:f32 };
@@ -242,16 +281,15 @@ fn build(i:u32,v:u32,size:f32,colour:vec3f,close:f32)->Paint{
 }
 @vertex fn crowd(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Paint{
   let depth=depth_of(state[i].pos); var size=max(${CROWD[0]},${CROWD[1]}*view.scale*depth/view.focal);
-  // Nobody stands between the camera and the drone that it follows.
-  if(view.follow==1u&&(depth<view.dist*${CLEAR.camera}||distance(state[i].pos,target_point())<${CLEAR.followed})){size=0.0;}
+  size*=seen_of(i);
   // Seen from inside the swarm, the others step back so that the chosen one stands out.
-  let colour=mix(vec3f(1.0,0.42,0.10),vec3f(1.0,0.70,0.36),state[i].hue)*select(1.0,0.42,view.follow==1u);
-  return build(i,v,size,colour,f32(view.follow));
+  let colour=mix(vec3f(1.0,0.42,0.10),vec3f(1.0,0.70,0.36),state[i].hue)*mix(1.0,0.42,view.follow);
+  return build(i,v,size,colour,step(0.5,view.follow));
 }
 @vertex fn chosen(@builtin(vertex_index) v:u32)->Paint{
   let depth=depth_of(state[view.picked].pos);
-  var one=build(view.picked,v,max(${CHOSEN[0]},${CHOSEN[1]}.0*view.scale*depth/view.focal),vec3f(1.35,1.27,1.15)*select(1.0,1.4,view.follow==1u),1.0);
-  if(view.follow==1u){one.at.z*=1.6;} // as if it were closer, so that the crowd does not cover the one being followed
+  var one=build(view.picked,v,max(${CHOSEN[0]}*mix(1.0,1.2,view.follow),${CHOSEN[1]}.0*view.scale*depth/view.focal),vec3f(1.35,1.27,1.15),1.0);
+  one.at.z*=mix(1.0,2.6,view.follow);
   return one;
 }
 
@@ -264,6 +302,6 @@ struct Halo { @builtin(position) at:vec4f, @location(0) px:vec2f, @location(1) r
 }
 @fragment fn halo(h:Halo)->@location(0) vec4f{
   let on=1.0-smoothstep(0.6,1.8,abs(length(h.px)-h.radius));
-  return vec4f(1.0,0.96,0.88,on*select(0.75,0.0,view.follow==1u));
+  return vec4f(1.0,0.96,0.88,on*0.75*f32(view.marked)*(1.0-view.follow));
 }`,
 };

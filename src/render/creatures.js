@@ -9,7 +9,7 @@ export default {
 
   wgsl: `
 const FOOD=vec3f(0.36,0.74,0.56); const POISON=vec3f(0.67,0.40,0.98);
-fn eye()->vec2f{return select(view.centre,state[view.picked].pos,view.follow==1u);}
+fn eye()->vec2f{return select(view.centre,state[view.picked].pos,view.follow==1.0);}
 // The world has no edges, so everybody is drawn at the copy nearest to the eye.
 fn place(p:vec2f)->vec2f{return ((fract((p-eye())/f32(G)+0.5)-0.5)*f32(G))*view.scale;}
 

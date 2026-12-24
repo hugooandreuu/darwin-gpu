@@ -4,14 +4,14 @@ import creatures from './creatures.js';
 import drone from './drone.js';
 import { Glow, LIGHT, adding, floorWGSL } from './glow.js';
 import lander from './lander.js';
-import { orbit } from './space.js';
+import { EYE, orbit } from './space.js';
 
 export const scenes = { creatures, lander, drone };
 const SAMPLES = 4; // per pixel, in 3D scenes
 
 const viewWGSL = `
-struct View { size:vec2f, centre:vec2f, scale:f32, picked:u32, follow:u32, step:u32,
-  right:vec3f, dist:f32, up:vec3f, focal:f32, ahead:vec3f, gap:u32 }; // the second line, only in 3D scenes
+struct View { size:vec2f, centre:vec2f, scale:f32, picked:u32, follow:f32, step:u32,
+  yaw:f32, pitch:f32, dist:f32, focal:f32, turn:f32, dt:f32, gap:u32, marked:u32 }; // the second line, only in 3D scenes
 @group(0) @binding(0) var<uniform> view:View;
 @group(0) @binding(1) var<storage,read> state:array<S>;
 // Pixels, measured from the centre of the picture with y down, to clip space.
@@ -29,11 +29,11 @@ export class Renderer {
     const { env } = sim;
     Object.assign(this, { device, sim, scene: scenes[env.id] });
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.view = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.view = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     // What a scene remembers from one picture to the next, like the trail that somebody leaves. The simulation knows nothing about it.
     const { memory, space, light } = this.scene;
-    this.memory = (memory?.buffers ?? []).map(({ name, type, size }) => ({ name, type, buffer: device.createBuffer({ size: size(sim.n), usage: GPUBufferUsage.STORAGE }) }));
+    this.memory = (memory?.buffers ?? []).map(({ name, type, size }) => ({ name, type, buffer: device.createBuffer({ size: size(sim.n), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }) }));
     const buffers = [this.view, sim.buffers.state, ...env.buffers.map((b) => sim.envBuffers[b.name]), ...this.memory.map((m) => m.buffer)];
     const own = buffers.length - this.memory.length; // the first binding of the memory
     const bind = (visibility, access) => {
@@ -60,13 +60,9 @@ export class Renderer {
 
     if (memory) {
       const { layout, group } = bind(GPUShaderStage.COMPUTE, 'storage');
-      this.remember = {
-        group,
-        pipeline: device.createComputePipeline({
-          layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
-          compute: { module: shader('read_write', memory.wgsl), entryPoint: 'remember' },
-        }),
-      };
+      const module = shader('read_write', memory.wgsl);
+      const pipeline = (entryPoint) => device.createComputePipeline({ layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }), compute: { module, entryPoint } });
+      this.compute = { group, remember: pipeline('remember'), aim: pipeline('aim') };
     }
 
     const { layout, group } = bind(GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, 'read-only-storage');
@@ -117,6 +113,11 @@ export class Renderer {
     if (target?.light) this.glow.release(target.light);
   }
 
+  /** Where a 3D scene keeps its camera. */
+  get eye() {
+    return this.memory.find((m) => m.name === EYE.name)?.buffer;
+  }
+
   /** Steps since the last picture, or 0 if what is remembered has nothing to do with this world. Null if it is the same moment. */
   #gap() {
     const { step, seed } = this.sim;
@@ -139,29 +140,41 @@ export class Renderer {
 
   /**
    * @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit.
-   * In 3D scenes, the one described in space.js, with `scale` in pixels of this canvas per CSS pixel.
+   * In 3D scenes, the one described in space.js, with `scale` in pixels of this canvas per CSS pixel, `turn` for how far
+   * from right behind who it follows, `marked` to draw a circle around the chosen one, and `glide` false to never glide.
    */
   draw(context, camera) {
     const { width, height } = context.canvas;
     const { x = 0, y = 0, scale = 1, picked, follow } = camera;
-    const data = new ArrayBuffer(80);
+    const data = new ArrayBuffer(64);
     const floats = new Float32Array(data);
     floats.set([width, height, x, y, scale]);
-    new Uint32Array(data).set([picked, +follow, this.sim.step], 5);
+    const whole = new Uint32Array(data);
+    whole[5] = picked;
+    floats[6] = +follow;
+    whole[7] = this.sim.step;
+    const gap = this.compute ? this.#gap() : null;
     if (this.scene.space) {
-      const { right, dist, up, focal, ahead } = orbit(camera, width, height);
-      floats.set([...right, dist, ...up, focal, ...ahead], 8);
+      const { dist, focal, centre } = orbit(camera, width, height);
+      const now = performance.now();
+      const passed = camera.glide === false ? 100 : Math.min((now - (this.aimed ?? now)) / 1000, 0.1);
+      this.aimed = now;
+      floats.set(centre, 2);
+      floats.set([camera.yaw, camera.pitch, dist, focal, camera.turn, passed], 8);
+      whole.set([gap ?? 0, +camera.marked], 14);
     }
-    const gap = this.remember ? this.#gap() : null;
-    new Uint32Array(data)[19] = gap ?? 0;
     this.device.queue.writeBuffer(this.view, 0, data);
 
     const encoder = this.device.createCommandEncoder();
-    if (gap !== null) {
+    if (this.compute) {
       const pass = encoder.beginComputePass();
-      pass.setPipeline(this.remember.pipeline);
-      pass.setBindGroup(0, this.remember.group);
-      pass.dispatchWorkgroups(Math.ceil(this.sim.n / 64));
+      pass.setBindGroup(0, this.compute.group);
+      if (gap !== null) {
+        pass.setPipeline(this.compute.remember);
+        pass.dispatchWorkgroups(Math.ceil(this.sim.n / 64));
+      }
+      pass.setPipeline(this.compute.aim);
+      pass.dispatchWorkgroups(1);
       pass.end();
     }
     const picture = this.#attachments(context);
