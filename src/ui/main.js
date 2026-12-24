@@ -413,10 +413,11 @@ function receive() {
   race.open(location.hash.slice(RACE.length));
   return race.on;
 }
-addEventListener('hashchange', () => {
+addEventListener('hashchange', ({ oldURL }) => {
   place();
   scrollTo(0, 0);
   if (receive()) return;
+  if (new URL(oldURL).hash.startsWith(RACE) && ![RACE, LAB].some((place) => location.hash.startsWith(place))) race.forget();
   // Whoever uses the keyboard goes on from the way back.
   $(front.on ? 'to-lab' : 'to-front').focus({ preventScroll: true });
 });

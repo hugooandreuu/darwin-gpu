@@ -4,7 +4,7 @@ import drone from '../envs/drone.js';
 import { Renderer } from '../render/renderer.js';
 import { orbit, project, within } from '../render/space.js';
 import { $, el } from './dom.js';
-import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, judge, over } from './duel.js';
+import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, haste, judge, over } from './duel.js';
 import { SECOND } from './front.js';
 import { GENERATIONS, HOUSE } from './house.js';
 import { local, t } from './i18n.js';
@@ -13,7 +13,6 @@ import { LinkError, readLink, writeLink } from './link.js';
 export const RACE = '#race='; // the address of a challenge, before the text that link.js writes
 const EVERY = 5; // generations between two tryouts
 const COUNTDOWN = [3, 700]; // from this number, ms each
-const PATIENCE = 8 * SECOND; // for the second one to arrive, once somebody has completed the lap
 const AFTERWARDS = 30; // steps between the end of the race and its result
 const STILL = 3 * SECOND; // with reduced motion, the moment of the lap that a challenge shows
 const AWAY = [0, 1000, 0]; // where whoever is out waits, out of sight
@@ -27,7 +26,8 @@ export class Race {
   constructor({ current, play, changed }) {
     Object.assign(this, { current, play, changed, on: false, phase: null, notice: null, asked: 0 });
     this.device = new Promise((ok) => (this.begin = (device, stage) => ((this.stage = stage), ok(device)))); // until there is one, a challenge only shows its text
-    this.rival = { ...readLink(HOUSE), house: true, seed: null };
+    this.house = { ...readLink(HOUSE), house: true, seed: null };
+    this.rival = this.house;
     this.board = [MINE, RIVAL].map((i) => {
       const [name, state] = [el('span', { className: 'name' }), el('span', { className: 'state' })];
       const pips = Array.from({ length: LAP }, () => el('i'));
@@ -102,17 +102,25 @@ export class Race {
     this.tryout = null;
   }
 
-  /** Someone arrives with a challenge: its drone flies its circuit. A text that cannot be read is told, and nothing else happens. */
-  open(text) {
+  /** The challenge is no longer in the address: the drone to beat is the one of the house again. */
+  forget() {
+    this.rival = this.house;
     this.notice = null;
+    this.close();
+    this.changed();
+  }
+
+  /** Someone arrives with a challenge: its drone flies its circuit. A text that cannot be read is told, and nobody comes with it. */
+  open(text) {
     try {
       this.rival = readLink(text);
     } catch (error) {
       if (!(error instanceof LinkError)) throw error;
-      this.close();
+      this.forget();
       this.notice = { unknownVersion: 'raceVersion', mismatch: 'raceMismatch' }[error.code] ?? 'raceDamaged';
       return this.changed();
     }
+    this.notice = null;
     this.seed = this.rival.seed;
     this.#enter('challenge', [this.rival.brain, this.rival.brain]); // the same one twice, and only the second one is seen
   }
@@ -137,8 +145,9 @@ export class Race {
     this.show();
     $(phase === 'challenge' ? 'race-title' : 'race-leave').focus({ preventScroll: true });
     const device = await this.device;
-    const flight = await fly(device, drone, brains, this.seed);
-    if (mine !== this.asked) return; // something else was asked meanwhile
+    const wanted = () => mine === this.asked; // nothing else was asked meanwhile
+    const flight = wanted() && (await fly(device, drone, brains, this.seed, wanted));
+    if (!flight || !wanted()) return;
     const size = flight.count * flight.layout.stride;
     if (!this.renderer) {
       const state = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -149,19 +158,19 @@ export class Race {
     // Until they move, the camera looks where the first second takes them.
     const [from, to] = [0, SECOND].map((step) => new Float32Array(flight.states, step * size + flight.layout.at.pos, 3));
     this.heading = Math.atan2(from[0] - to[0], from[2] - to[2]);
-    const [a, b] = flight.runs;
-    const first = Math.min(a.done || Infinity, b.done || Infinity);
-    this.finish = Math.max(over(a), over(b));
-    this.end = Math.min(this.finish, first + PATIENCE) + AFTERWARDS;
+    this.finish = Math.max(...flight.runs.map(over));
+    this.end = this.finish + AFTERWARDS;
     if (phase === 'ready') Object.assign(this, { phase: 'countdown', left: COUNTDOWN[0] * COUNTDOWN[1] });
-    else if (calm.matches) this.at = STILL;
+    else if (calm.matches) this.at = Math.min(STILL, (flight.runs[RIVAL].gone ?? Infinity) - 1); // or just before it crashes
     this.show();
   }
 
   close() {
     this.asked++;
     if (!this.on) return;
-    Object.assign(this, { on: false, phase: null, flight: null });
+    this.renderer?.destroy();
+    this.world?.buffers.state.destroy();
+    Object.assign(this, { on: false, phase: null, flight: null, renderer: null, world: null });
     document.body.classList.remove('racing');
     $('stage').inert = false;
     $('race').hidden = true;
@@ -177,7 +186,7 @@ export class Race {
     if (this.phase === 'countdown') {
       this.left -= elapsed;
       if (this.left <= 0) this.phase = 'race';
-    } else if (this.phase !== 'challenge' || !calm.matches) this.at = Math.min(this.at + (elapsed / 1000) * SECOND, this.flight.last);
+    } else if (this.phase !== 'challenge' || !calm.matches) this.at = Math.min(this.at + (elapsed / 1000) * SECOND * haste(this.flight.runs, this.at), this.flight.last);
     if (this.phase === 'race' && this.at >= this.end) {
       this.phase = 'over';
       this.show();
@@ -287,9 +296,11 @@ export class Race {
     return step > 0 && step <= this.at;
   }
 
-  /** Who is ahead now: the one with more rings, or the first to cross the last one. */
+  /** Who is ahead now: the one with more rings, or the first to cross the last one. Once both are done, whoever wins. Null if nobody. */
   #leader() {
     if (this.phase === 'challenge') return RIVAL;
+    if (this.at >= this.finish) return judge(...this.flight.runs).winner;
+    if (!this.#rings(MINE) && !this.#rings(RIVAL)) return null;
     const [a, b] = [MINE, RIVAL].map((i) => (this.#is(i, 'out') ? -1 : this.#rings(i)));
     if (a !== b) return a > b ? MINE : RIVAL;
     const at = [MINE, RIVAL].map((i) => this.flight.runs[i].crossed[a - 1] ?? 0);
@@ -306,11 +317,12 @@ export class Race {
   #tell() {
     const { runs } = this.flight;
     const write = (at, text) => at.textContent !== text && (at.textContent = text);
-    write($('race-clock'), `${seconds(Math.min(this.at, this.finish), 1)} s`);
+    const fast = haste(runs, this.at);
+    write($('race-clock'), `${seconds(Math.min(this.at, this.finish), 1)} s${fast > 1 ? ` ×${fast}` : ''}`);
     $('race-count').hidden = this.phase !== 'countdown';
     write($('race-count'), String(Math.ceil(this.left / COUNTDOWN[1])));
     if (this.phase === 'challenge') return;
-    const leader = this.#rings(MINE) + this.#rings(RIVAL) ? this.#leader() : null;
+    const leader = this.#leader();
     this.board.forEach(({ row, state, pips }, i) => {
       const rings = this.#rings(i);
       row.classList.toggle('ahead', leader === i);

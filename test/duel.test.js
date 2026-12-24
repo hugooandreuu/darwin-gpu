@@ -4,7 +4,7 @@ import { shapeFor, stateLayout } from '../src/engine/codegen.js';
 import { forward, weightCount } from '../src/engine/net.js';
 import { rng } from '../src/engine/rng.js';
 import drone from '../src/envs/drone.js';
-import { better, follow, judge, LAP, LIMIT, over, widen } from '../src/ui/duel.js';
+import { better, ENOUGH, follow, haste, judge, LAP, lapsOf, LIMIT, over, widen } from '../src/ui/duel.js';
 import { HOUSE } from '../src/ui/house.js';
 import { readLink } from '../src/ui/link.js';
 
@@ -36,6 +36,13 @@ test('a run is over at the finish, at the crash or when time runs out', () => {
   assert.deepEqual([run({ done: 700 }), run({ out: 30 }), run()].map(over), [700, 30, LIMIT]);
 });
 
+test('the race hurries for whoever comes far behind, and only until it gets there', () => {
+  const runs = [run({ done: 700, rings: 8 }), run({ done: 1250, rings: 8 })];
+  assert.deepEqual([0, 699, 1099, 1100, 1249, 1250, 1400].map((at) => haste(runs, at)), [1, 1, 1, 4, 4, 1, 1]);
+  assert.equal(haste([run({ done: 700 }), run({ done: 900 })], 899), 1);
+  assert.equal(haste([run({ out: 90 }), run()], 1400), 1); // nobody has arrived yet
+});
+
 test('what each one did is read from the track, and a crash ends it', () => {
   const layout = stateLayout(drone.state);
   const steps = 60;
@@ -63,6 +70,30 @@ test('a brain with fewer senses, actions and neurons answers the same once it is
   assert.deepEqual(b, all.actions.map((id) => (actions.includes(id) ? a[actions.indexOf(id)] : 0)));
 });
 
+test('the tryout sees a lap that ends between two looks, and only the first attempt counts', () => {
+  const layout = stateLayout(drone.state);
+  const [n, steps, from] = [4, 50, 700];
+  const words = new Uint32Array((steps * n * layout.stride) / 4);
+  const put = (k, i, course, ring) => ['course', 'ring'].forEach((field, f) => (words[((k * n + i) * layout.stride + layout.at[field]) / 4] = [course, ring][f]));
+  for (let k = 0; k < steps; k++) {
+    put(k, 0, k < 44 ? 10 : 99, k < 44 ? LAP : 0); // completes it in step 701 and crashes in step 745
+    put(k, 1, k < 20 ? 11 : 98, k < 20 ? LAP - 1 : LAP); // crashes one ring before the end
+    put(k, 2, 12, k < 30 ? LAP - 1 : LAP);
+    put(k, 3, 13, LAP); // it had already completed it
+  }
+  const courses = [10, 11, 12, 13];
+  const laps = Uint32Array.of(0, 0, 0, 650);
+  lapsOf(words.buffer, layout, courses, from, laps);
+  assert.deepEqual([...laps], [701, 0, 731, 650]);
+  put(0, 1, 11, LAP); // not even if it sets off again on the first circuit
+  lapsOf(words.buffer, layout, courses, from + steps, laps);
+  assert.equal(laps[1], 0);
+});
+
+test('in the tryout, a drone that can race never gives its place to one that cannot', () => {
+  const [can, cannot] = [{ share: ENOUGH, steps: 1050 }, { share: ENOUGH - 1 / 64, steps: 1000 }];
+  assert.deepEqual([better(can, cannot), better(cannot, can)], [true, false]);
+});
 test('in the tryout, completing more laps counts more than doing them faster', () => {
   assert.ok(better({ share: 0.9, steps: 1200 }, { share: 0.5, steps: 700 }));
   assert.ok(better({ share: 0.9, steps: 700 }, { share: 0.9, steps: 1200 }));

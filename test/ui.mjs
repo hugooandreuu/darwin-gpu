@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
+import { offsets } from '../src/engine/net.js';
 import { HOUSE } from '../src/ui/house.js';
 import { readLink, writeLink } from '../src/ui/link.js';
 
@@ -285,9 +286,10 @@ async function front() {
   check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
   // Not at the start of a generation: there is nothing to compare yet.
   await until(`/han cruzado.*generación 0 eran/.test(document.querySelector('#front-what').textContent)`);
-  const [now, , before] = (await text('#front-what')).match(/\d+(\.\d{3})*(?=[ .])/g).map((v) => +v.replace('.', ''));
+  const story0 = await text('#front-what');
+  const [now, before] = [/^(\S+) de /, /eran ([\d.]*\d)/].map((said) => story0.match(said)?.[1]).map((v) => (v === 'Uno' ? 1 : +v?.replace('.', '')));
   check((await generation()) >= 5 && now > 0, `front: nobody pressed anything and it has advanced. ${await story()}`);
-  check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before})`);
+  check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before}). ${story0}`);
   check((await js(`document.querySelectorAll('#front .main').length`)) === 1, 'front: a single main button');
   check(!/aprend|learn/i.test(await js(`document.querySelector('#front').textContent`)), 'front: without the exam, nobody says that they have learned');
 
@@ -431,6 +433,13 @@ const halfway = () => until(`document.querySelectorAll('#race .pips .on').length
 const escape = () => js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
 const offered = () => until(`!document.querySelector('#race-go').hidden`, 90);
 
+/** What the title has to say, from what the board shows of each one. Rows: yours and the one of the house. */
+const expected = async () => {
+  const [a, b] = await js(`[...document.querySelectorAll('#race-board li')].map((e) => { const said = e.querySelector('.state').textContent; return { time: / s$/.test(said) ? parseFloat(said.replace(',', '.')) : Infinity, out: e.classList.contains('out'), rings: e.querySelectorAll('.pips .on').length }; })`).then((rows) => rows.map((r) => ({ ...r, time: r.time ?? Infinity })));
+  const gap = a.time !== b.time ? b.time - a.time : a.out !== b.out ? b.out - a.out : a.time < Infinity ? 0 : a.rings - b.rings;
+  return gap > 0 ? 'Gana tu dron' : gap < 0 ? 'Gana la casa' : 'Empate';
+};
+
 /** The race against the house drone, from the front page to the link that it gives. */
 async function race() {
   /** What the training is at: its generation, its step and every weight of its brains. */
@@ -494,7 +503,7 @@ async function race() {
   check((await mains()).split(',').length === 1, `race: a single main button at the end (${await mains()})`);
   const result = `${await text('#race-title')}. ${await text('#race-why')} | ${(await js(`[...document.querySelectorAll('#race-board li')].map((e) => e.textContent).join(' | ')`))}`;
   console.log(`     ${result}`);
-  check(/^(Gana tu dron|Gana la casa|Empate)\./.test(result), 'race: it says who wins');
+  check(result.startsWith(await expected()), `race: whoever wins is who the board says (${await expected()})`);
   check(!/aprend|learn/i.test(await js(`document.querySelector('#race').textContent + document.querySelector('#front').textContent`)), 'race: winning is never called learning');
   await both('end');
   check(await fits(), 'race: the end fits');
@@ -510,6 +519,7 @@ async function race() {
   await click('#race-other');
   await until(`document.querySelector('#race-end').hidden`, 10);
   await ended();
+  check((await text('#race-title')) === (await expected()), `race: and on another circuit (${await expected()})`);
   console.log(`     other circuit: ${await text('#race-title')}. ${await text('#race-why')}`);
 
   // The link, with a name that would be HTML if anybody let it.
@@ -530,6 +540,38 @@ async function race() {
   await until(`window.lab.sim.step !== ${before.split(' ')[1]}`, 10);
   check(true, 'race: and the training goes on');
 
+  // Whoever leaves before it starts does not leave it flying, and nothing of it stays in the graphics card.
+  await sleep(1000);
+  await js(`(() => {
+    const kept = (window.kept = { textures: new Set(), tracks: new Set(), steps: 0 });
+    const follow = (name, set, wanted) => {
+      const create = GPUDevice.prototype[name];
+      GPUDevice.prototype[name] = function (what) {
+        const made = create.call(this, what);
+        if (!wanted(what)) return made;
+        set.add(made);
+        const destroy = made.destroy;
+        made.destroy = () => (set.delete(made), destroy.call(made));
+        return made;
+      };
+    };
+    follow('createTexture', kept.textures, () => true);
+    follow('createBuffer', kept.tracks, ({ size }) => size % 1621 === 0);
+    const copy = GPUCommandEncoder.prototype.copyBufferToBuffer;
+    GPUCommandEncoder.prototype.copyBufferToBuffer = function (...a) { if (kept.tracks.has(a[2])) kept.steps++; return copy.apply(this, a); };
+  })()`);
+  await click('#race-go');
+  await until('window.kept.steps > 0', 10);
+  await escape();
+  await sleep(2500);
+  const left = await js('[window.kept.steps, window.kept.tracks.size, window.kept.textures.size]');
+  check(left[0] < 1621 && !left[1] && !left[2], `race: leaving stops the flight (${left[0]} of 1621 steps)`);
+  await click('#race-go');
+  await until(`window.kept.textures.size > 0`, 30);
+  await escape();
+  await sleep(500);
+  const after = await js('[window.kept.tracks.size, window.kept.textures.size]');
+  check(!after[0] && !after[1], `race: and frees what it had drawn (${after})`);
 }
 
 /** What sees whoever opens a challenge, with a good link and with others that are not. */
@@ -591,7 +633,23 @@ async function link() {
   const one = await picture();
   await sleep(700);
   check((await contrast(one, await picture())) === 0, 'challenge: with reduced motion nothing moves');
+  // One that falls at once waits just before it crashes, still in sight.
+  const falls = { ...brain, weights: brain.weights.map((_, k) => (k === offsets(brain.shape).outBias ? -3 : 0)) };
+  await open(`#race=${writeLink(falls, { seed: 7, name })}`);
+  await flown();
+  await sleep(500);
+  check(/estrella/.test(await text('#race-why')) && (await shown('#race .tag.rival')), `challenge: with reduced motion, whoever crashes soon is seen too. ${await text('#race-why')}`);
+  await shot('challenge-calm-falls');
   await send('Emulation.setEmulatedMedia', { features: [] });
+
+  // A challenge ends when the address changes to one that cannot be read, or to none.
+  for (const [place, why] of [['#race=roto', 'a broken link'], ['', 'an address without it']]) {
+    await open(challenge);
+    await flown();
+    await js(`location.hash = ${JSON.stringify(place)}`);
+    await sleep(300);
+    check(!(await shown('#race')) && !(await text('#race-note')).includes(name) && (await shown('#front-notice')) === !!place, `challenge: ${why} takes the rival away. ${await text('#race-note')}`);
+  }
 
   // Pasted in the page that is already open, in another language, and in a browser that cannot fly it.
   await open('');
