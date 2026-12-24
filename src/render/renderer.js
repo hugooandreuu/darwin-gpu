@@ -11,7 +11,7 @@ const SAMPLES = 4; // per pixel, in 3D scenes
 
 const viewWGSL = `
 struct View { size:vec2f, centre:vec2f, scale:f32, picked:u32, follow:f32, step:u32,
-  yaw:f32, pitch:f32, dist:f32, focal:f32, turn:f32, dt:f32, gap:u32, marked:u32 }; // the second line, only in 3D scenes
+  yaw:f32, pitch:f32, dist:f32, focal:f32, turn:f32, dt:f32, gap:u32, marked:u32, middle:vec3f }; // from the second line on, only in 3D scenes
 @group(0) @binding(0) var<uniform> view:View;
 @group(0) @binding(1) var<storage,read> state:array<S>;
 // Pixels, measured from the centre of the picture with y down, to clip space.
@@ -29,7 +29,7 @@ export class Renderer {
     const { env } = sim;
     Object.assign(this, { device, sim, scene: scenes[env.id] });
     this.format = navigator.gpu.getPreferredCanvasFormat();
-    this.view = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.view = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
 
     // What a scene remembers from one picture to the next, like the trail that somebody leaves. The simulation knows nothing about it.
     const { memory, space, light } = this.scene;
@@ -141,12 +141,13 @@ export class Renderer {
   /**
    * @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit.
    * In 3D scenes, the one described in space.js, with `scale` in pixels of this canvas per CSS pixel, `turn` for how far
-   * from right behind who it follows, `marked` to draw a circle around the chosen one, and `glide` false to never glide.
+   * from right behind who it follows, `target` for what it looks at if that is not the middle of the scene, `marked` to draw a
+   * circle around the chosen one, and `glide` false to never glide.
    */
   draw(context, camera) {
     const { width, height } = context.canvas;
     const { x = 0, y = 0, scale = 1, picked, follow } = camera;
-    const data = new ArrayBuffer(64);
+    const data = new ArrayBuffer(80);
     const floats = new Float32Array(data);
     floats.set([width, height, x, y, scale]);
     const whole = new Uint32Array(data);
@@ -162,6 +163,7 @@ export class Renderer {
       floats.set(centre, 2);
       floats.set([camera.yaw, camera.pitch, dist, focal, camera.turn, passed], 8);
       whole.set([gap ?? 0, +camera.marked], 14);
+      floats.set(camera.target ?? this.scene.target, 16);
     }
     this.device.queue.writeBuffer(this.view, 0, data);
 
