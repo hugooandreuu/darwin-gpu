@@ -32,17 +32,50 @@
   <section id="front" aria-labelledby="front-title">
     <h2 id="front-title" data-t="frontTitle"></h2>
     <div id="story">
+      <p id="front-notice" role="alert" hidden></p>
       <p id="front-when"></p>
       <p id="front-what"></p>
+      <p id="race-note"></p>
     </div>
     <div id="front-actions">
+      <button id="race-go" data-t="raceGo" hidden></button>
       <button id="ride" class="main"></button>
       <button id="front-play" class="quiet" data-t="pause"></button>
+    </div>
+    <div id="strip-row">
+      <p id="strip-key" data-t="stripKey"></p>
       <a id="to-lab" class="quiet" href="#laboratory" data-t="toLab"></a>
     </div>
-    <p id="strip-key" data-t="stripKey"></p>
     <canvas id="strip" role="img"></canvas>
     <p id="front-status" class="unseen" role="status"></p>
+  </section>
+
+  <section id="race" aria-labelledby="race-title" hidden>
+    <div id="race-top">
+      <p id="race-clock"></p>
+      <ol id="race-board"></ol>
+      <button id="race-leave" class="quiet" data-t="raceLeave"></button>
+    </div>
+    <p id="race-count" aria-hidden="true" hidden></p>
+    <div id="race-end">
+      <h2 id="race-title" tabindex="-1"></h2>
+      <p id="race-why"></p>
+      <div id="race-actions">
+        <button id="race-invite" data-t="raceInvite"></button>
+        <button id="race-train"></button>
+        <button id="race-again" class="quiet" data-t="raceAgain"></button>
+        <button id="race-other" class="quiet" data-t="raceOther"></button>
+        <button id="race-back" class="quiet" data-t="raceLeave"></button>
+      </div>
+      <form id="race-form" hidden>
+        <label for="race-name" data-t="raceName"></label>
+        <input id="race-name" maxlength="24" autocomplete="off">
+        <button id="race-copy" data-t="copy"></button>
+        <button id="race-share" type="button" data-t="raceShare"></button>
+        <p data-t="raceMayDiffer"></p>
+      </form>
+    </div>
+    <p id="race-status" class="unseen" role="status"></p>
   </section>
 
   <section id="stage" data-label="world">
