@@ -72,7 +72,7 @@ export class Lab {
     this.top = null;
     this.untaught = false; // true if the first generation is made of random brains
     this.founders = null; // what each of them collected
-    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from
+    this.roots = Uint32Array.from({ length: this.sim.n }, (_, i) => i); // which of them everybody descends from, by the first parent
     this.sim.reset({ seed: this.options.seed });
   }
 

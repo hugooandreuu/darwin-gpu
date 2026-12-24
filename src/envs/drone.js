@@ -1,13 +1,17 @@
 // A quadcopter in 3D: fly through a circuit of rings, in order. Lengths in metres, times in seconds.
 // Like a real racing drone, the brain asks for thrust and turning speeds, and has to stay upright by itself.
+const EPISODE = 1200;
+const CIRCUITS = 2; // per generation: with a single one, the best are often just those it suited
+
 export default {
   id: 'drone',
   title: { en: 'Racing drone', es: 'Dron de carreras' },
   blurb: {
-    en: 'Every drone has to stay in the air and fly through the rings in order. The circuit changes in every generation.',
-    es: 'Cada dron tiene que mantenerse en el aire y cruzar los aros en orden. El circuito cambia en cada generación.',
+    en: 'Every drone has to stay in the air and fly through the rings in order. The circuit changes twice in every generation.',
+    es: 'Cada dron tiene que mantenerse en el aire y cruzar los aros en orden. El circuito cambia dos veces en cada generación.',
   },
-  episode: 1200,
+  episode: EPISODE,
+  crossover: true, // children of two parents: with one, half of the seeds are still not flying a lap after 60 generations
 
   // `att` is the attitude as a quaternion and `ring` counts the rings crossed in this attempt.
   state: [['pos', 'vec3f'], ['ring', 'u32'], ['vel', 'vec3f'], ['course', 'u32'], ['att', 'vec4f'], ['spin', 'vec3f'], ['hue', 'f32'], ['thrust', 'f32']],
@@ -30,6 +34,9 @@ export default {
     { id: 'rings', weight: 10, min: 0, max: 20, label: { en: 'Crossing a ring', es: 'Cruzar un aro' } },
     { id: 'progress', weight: 4, min: 0, max: 10, label: { en: 'Getting closer to the next one', es: 'Acercarse al siguiente' } },
     { id: 'failed', weight: -30, min: -40, max: 0, label: { en: 'Crashing or missing a ring', es: 'Estrellarse o saltarse un aro' } },
+    // Without it, scraping the edge pays as much as the middle, and they learn to go fast and miss.
+    // The first ring is free: the start is random, and it is there that they learn that rings are worth crossing.
+    { id: 'wide', weight: -20, min: -40, max: 0, label: { en: 'Crossing far from the middle', es: 'Cruzar lejos del centro' } },
     { id: 'jerky', weight: 0, min: -5, max: 5, label: { en: 'Turning sharply', es: 'Girar con brusquedad' } },
   ],
   metric: {
@@ -55,11 +62,11 @@ fn ring_axis(course:u32,k:u32)->vec3f{
   let d=ring_at(course,k+1u)-ring_at(course,k+RINGS-1u); return normalize(vec3f(d.x,0.0,d.z));
 }`,
   wgsl: `
-const DT=0.02; const G=9.81;
+const DT=0.02; const G=9.81; const HEAT=${EPISODE / CIRCUITS}u; // steps on each circuit while training
 fn env_init(i:u32,seed:u32)->S{
   let r=hash(seed); let f=vec4f(unit(hash(r+1u)),unit(hash(r+2u)),unit(hash(r+3u)),unit(hash(r+4u)))*2.0-1.0;
   // The whole population shares a circuit while training, and each one gets its own in the exam.
-  let course=select(p.seed,seed,p.phase!=0u);
+  let course=select(hash2(p.seed,((p.step+1u)%${EPISODE}u)/HEAT)>>2u,seed,p.phase!=0u);
   let axis=ring_axis(course,0u); let half=0.5*(atan2(axis.x,axis.z)+0.5*f.w);
   let att=normalize(vec4f(0.15*f.x,sin(half),0.15*f.y,cos(half)));
   return S(ring_at(course,0u)-axis*5.0+f.xyz*vec3f(0.8,0.6,0.8),0u,vec3f(0.0),course,att,vec3f(0.0),unit(hash(i)),0.5);
@@ -79,14 +86,16 @@ fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   q.vel+=(turn(q.att,vec3f(0.0,2.0*G*q.thrust,0.0))-vec3f(0.0,G,0.0)-0.35*q.vel)*DT;
   q.pos+=q.vel*DT;
   let to=q.pos-ring; let axis=ring_axis(q.course,q.ring); let d0=dot(before,axis); let d1=dot(to,axis);
-  (*r)[1]=(length(before)-length(to))/8.0; (*r)[3]=length(q.spin)*0.001;
+  (*r)[1]=(length(before)-length(to))/8.0; (*r)[4]=length(q.spin)*0.001;
   var missed=false;
   if(d0<0.0&&d1>=0.0){
-    if(length(mix(before,to,d0/(d0-d1)))<HOLE){(*r)[0]=1.0;q.ring+=1u;}else{missed=true;}
+    let off=length(mix(before,to,d0/(d0-d1)))/HOLE;
+    if(off<1.0){(*r)[0]=1.0;(*r)[3]=select(0.0,off,q.ring>0u);q.ring+=1u;}else{missed=true;}
   }
   *s=q;
   let failed=missed||q.pos.y<0.1||length(to)>15.0;
   (*r)[2]=f32(failed);
-  return failed;
+  // Everybody starts again together on the next circuit. It is not a crash, so it does not count as one.
+  return failed||(p.phase==0u&&(p.step+1u)%HEAT==0u);
 }`,
 };

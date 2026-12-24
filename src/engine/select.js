@@ -21,7 +21,8 @@ export function rank(fit) {
 
 /**
  * Truncation selection: the best `elite` survive untouched in the first slots,
- * the rest are mutated children of a random member of the best `parents`.
+ * the rest are mutated children of a random member of the best `parents`. If the challenge asks for `crossover`,
+ * the GPU draws a second one from this same list (see mutateWGSL in codegen.js).
  */
 export function nextParents(ranking, { elite, parents }, random) {
   const n = ranking.length;
