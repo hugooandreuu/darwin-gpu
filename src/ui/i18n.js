@@ -27,6 +27,7 @@ const texts = {
   whatNowOne: { es: 'Uno de {n} ya ha cruzado un aro y sigue volando.', en: 'One of {n} has flown through a ring and is still flying.' },
   whatThen: { es: 'En la generación 0, a estas alturas, {c}.', en: 'In generation 0, by this point, {c}.' },
   aboardNone: { es: 'Todavía no ha cruzado ningún aro.', en: 'It has not flown through any ring yet.' },
+  aboardAgain: { es: 'Circuito nuevo: empieza otra vez de cero.', en: 'A new circuit: it starts again from zero.' },
   aboardOne: { es: 'Ya ha cruzado un aro.', en: 'It has flown through one ring.' },
   aboardMany: { es: 'Lleva {r} aros seguidos.', en: 'It has flown through {r} rings in a row.' },
   aboardLost: { es: 'El otro se ha estrellado y has saltado a este.', en: 'The other one crashed and you jumped to this one.' },

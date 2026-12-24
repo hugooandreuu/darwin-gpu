@@ -4,9 +4,8 @@ import { $ } from './dom.js';
 import { count, local, t } from './i18n.js';
 
 const SECOND = 60; // steps
-const FIRST_LOOK = 4 * SECOND; // of generation 0, where all they do is crash
+const FIRST_LOOK = 4 * SECOND; // of generation 0, where all they do is crash; of the others, until they change circuit
 const STILL = 3 * SECOND; // with reduced motion, the picture that waits shows them this far into generation 0
-const LOOK = 14 * SECOND; // of the others
 const FIRST_RIDE = 10 * SECOND; // aboard in generation 0; in the others, until it ends
 const LAPSE = 30; // generations in each time-lapse
 const LAPSE_LIMIT = 12000; // ms: on a slow graphics card it covers fewer generations, but never takes longer
@@ -35,14 +34,20 @@ export class Front {
   }
 
   /** Steps since the generation began: the simulation's own count never goes back. */
-  get age() {
+  get time() {
     const { lab, env } = this.current();
     return lab.sim.step % env.episode;
   }
 
+  /** Steps since everybody last set off together, which in some challenges they do several times in a generation. */
+  get age() {
+    const { lab, env } = this.current();
+    return this.time % (env.episode / lab.heats);
+  }
+
   /** Whether the time-lapse has reached the moment that it shows. */
   get moment() {
-    return this.age === MOMENT;
+    return this.time === MOMENT;
   }
 
   /** Shows what is there. Call it on arriving and whenever the laboratory is another one. */
@@ -65,7 +70,7 @@ export class Front {
   limit(steps) {
     if (!this.on) return steps;
     const every = this.target === null || !this.current().lab.generation ? SECOND : MOMENT;
-    return Math.min(steps, every - (this.age % every));
+    return Math.min(steps, every - (this.time % every));
   }
 
   /** After every step on the front page: counts, tells and changes from real speed to time-lapse and back. */
@@ -76,11 +81,12 @@ export class Front {
       else if (lab.generation >= this.target || performance.now() - this.since > LAPSE_LIMIT) this.#look();
       return this.show();
     }
-    if (this.age % SECOND === 0 && (this.target === null || !lab.generation)) await this.#count();
+    if (!this.age) this.rings = null; // off again on another circuit: nobody has crashed
+    if (this.time % SECOND === 0 && (this.target === null || !lab.generation)) await this.#count();
     if (this.target !== null) return;
+    const seen = this.time - this.from;
     const first = !lab.generation;
-    const enough = camera.follow ? (first ? FIRST_RIDE : Infinity) : first ? FIRST_LOOK : LOOK;
-    if (this.age - this.from >= enough) this.#fastForward();
+    if (camera.follow ? first && seen >= FIRST_RIDE : seen >= FIRST_LOOK && (first || !this.age)) this.#fastForward();
   }
 
   /** Someone has chosen a drone by hand: it is the one to stay with. */
@@ -121,7 +127,7 @@ export class Front {
     if (this.lapse) return t('whatLapse');
     if (aboard) {
       const rings = this.rings?.[this.current().camera.picked] ?? 0;
-      const has = t(rings === 0 ? 'aboardNone' : rings === 1 ? 'aboardOne' : 'aboardMany', { r: count(rings) });
+      const has = t(rings === 0 ? (this.age < this.time ? 'aboardAgain' : 'aboardNone') : rings === 1 ? 'aboardOne' : 'aboardMany', { r: count(rings) });
       return this.lost ? `${t('aboardLost')} ${has}` : has;
     }
     if (!lab.generation) return t(loaded ? 'whatLoaded' : 'whatFirst', values);
@@ -135,12 +141,12 @@ export class Front {
   #look() {
     const { camera } = this.current();
     this.target = null;
-    this.from = this.age;
+    this.from = this.time;
     this.rings = null;
     this.crossed = 0;
     this.lost = false;
     // Whoever is aboard goes on with the best one of the generation before, which survives in the first place.
-    if (camera.follow && !this.age) Object.assign(camera, { picked: 0 }), (this.byHand = false);
+    if (camera.follow && !this.time) Object.assign(camera, { picked: 0 }), (this.byHand = false);
   }
 
   #fastForward() {
@@ -162,7 +168,7 @@ export class Front {
     this.second = second;
     if (!lab.generation) {
       if (!this.firsts.has(lab)) this.firsts.set(lab, []);
-      this.firsts.get(lab)[this.second] = this.crossed;
+      this.firsts.get(lab)[this.second] ??= this.crossed;
     }
     if (camera.follow && !this.lapse && !this.byHand) {
       const mine = rings[camera.picked];
