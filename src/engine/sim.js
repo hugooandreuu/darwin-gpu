@@ -5,8 +5,8 @@ import { shapeFor, simWGSL, stateLayout, sensorLayout, mutateWGSL } from './code
 const SLOT = 256; // uniform offset alignment
 const MAX_BATCH = 128; // steps per submit: keeps slow GPUs responsive
 
-/** What a run is for. Each one has its own starts, and outside training every agent gets a different one. */
-export const PHASE = { train: 0, choose: 1, exam: 2 };
+/** What a run is for. Each one has its own starts: every agent gets a different one to choose and in the exam, and all of them the same one in the others. */
+export const PHASE = { train: 0, choose: 1, exam: 2, duel: 3 };
 
 export class Sim {
   /** @param choice {population, hidden, sensors:[id], actions:[id]} */
