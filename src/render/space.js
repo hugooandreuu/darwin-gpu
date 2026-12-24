@@ -58,7 +58,7 @@ export async function positions3D(lab) {
 
 /** Needs a constant TARGET: the point to look at when nobody is being followed. */
 export const spaceWGSL = `
-const HAZE=vec3f(0.085,0.085,0.078); const SUN=vec3f(0.36,0.86,0.36);
+const HAZE=vec3f(0.058,0.038,0.032); const SUN=vec3f(0.36,0.86,0.36);
 fn target_point()->vec3f{return select(TARGET,state[view.picked].pos,view.follow==1u);}
 fn eye()->vec3f{return target_point()-view.ahead*view.dist;}
 fn depth_of(p:vec3f)->f32{return dot(p-eye(),view.ahead);}
