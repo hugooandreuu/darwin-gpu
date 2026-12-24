@@ -408,7 +408,7 @@ function place() {
 }
 /** Shows the challenge that the address brings, if there is one. */
 function receive() {
-  if (!location.hash.startsWith(RACE)) return false;
+  if (!location.hash.startsWith(RACE) || !$('problem').hidden) return false;
   race.open(location.hash.slice(RACE.length));
   return race.on;
 }
@@ -423,6 +423,7 @@ addEventListener('hashchange', () => {
 // ── Start ───────────────────────────────────────────────────────────────────
 
 function showProblem(kind) {
+  race.close();
   $('lab').hidden = true;
   $('challenges').hidden = true;
   $('problem').hidden = false;

@@ -13,7 +13,7 @@ export const RACE = '#race='; // the address of a challenge, before the text tha
 const SECOND = 50; // steps: each one moves the world 0.02 s
 const EVERY = 5; // generations between two tryouts
 const COUNTDOWN = [3, 700]; // from this number, ms each
-const PATIENCE = 4 * SECOND; // for the second one to arrive, once somebody has completed the lap
+const PATIENCE = 8 * SECOND; // for the second one to arrive, once somebody has completed the lap
 const AFTERWARDS = 30; // steps between the end of the race and its result
 const STILL = 3 * SECOND; // with reduced motion, the moment of the lap that a challenge shows
 const AWAY = [0, 1000, 0]; // where whoever is out waits, out of sight
@@ -46,7 +46,7 @@ export class Race {
     $('race-leave').onclick = $('race-back').onclick = () => this.close();
     $('race-invite').onclick = () => {
       $('race-form').hidden = false;
-      $('race-invite').hidden = true;
+      this.show();
       $('race-name').focus();
     };
     $('race-form').onsubmit = (e) => (e.preventDefault(), this.#copy());
@@ -146,9 +146,13 @@ export class Race {
       this.renderer = new Renderer(device, this.world);
     }
     this.flight = flight;
+    // Until they move, the camera looks where the first second takes them.
+    const [from, to] = [0, SECOND].map((step) => new Float32Array(flight.states, step * size + flight.layout.at.pos, 3));
+    this.heading = Math.atan2(from[0] - to[0], from[2] - to[2]);
     const [a, b] = flight.runs;
     const first = Math.min(a.done || Infinity, b.done || Infinity);
-    this.end = Math.min(Math.max(over(a), over(b)), first + PATIENCE) + AFTERWARDS;
+    this.finish = Math.max(over(a), over(b));
+    this.end = Math.min(this.finish, first + PATIENCE) + AFTERWARDS;
     if (phase === 'ready') Object.assign(this, { phase: 'countdown', left: COUNTDOWN[0] * COUNTDOWN[1] });
     else if (calm.matches) this.at = STILL;
     this.show();
@@ -235,7 +239,7 @@ export class Race {
       const target = [0, 1, 2].map((k) => there.reduce((sum, p) => sum + p[k], 0) / there.length);
       const apart = Math.max(...there.map((p) => Math.hypot(...p.map((v, k) => v - target[k]))));
       const [x, , z] = this.speeds[places[this.#leader()] ? this.#leader() : places.findIndex(Boolean)];
-      const yaw = Math.hypot(x, z) > 1 ? Math.atan2(-x, -z) : (this.camera?.yaw ?? space.yaw);
+      const yaw = Math.hypot(x, z) > 1 ? Math.atan2(-x, -z) : (this.camera?.yaw ?? this.heading);
       wanted = { target, far: Math.min(6.5 + 3 * apart, space.far), yaw, frame };
     }
     const before = calm.matches ? null : this.camera;
@@ -302,7 +306,7 @@ export class Race {
   #tell() {
     const { runs } = this.flight;
     const write = (at, text) => at.textContent !== text && (at.textContent = text);
-    write($('race-clock'), `${seconds(Math.min(this.at, LIMIT), 1)} s`);
+    write($('race-clock'), `${seconds(Math.min(this.at, this.finish), 1)} s`);
     $('race-count').hidden = this.phase !== 'countdown';
     write($('race-count'), String(Math.ceil(this.left / COUNTDOWN[1])));
     if (this.phase === 'challenge') return;
@@ -348,10 +352,11 @@ export class Race {
       $('race-why').textContent = this.#why(winner, how, gap);
       $('race-train').textContent = t('raceTrainMore');
     }
-    // One main thing to do: to pass it on, or to train more after losing.
-    const main = challenge || (finished && judge(...flight.runs).winner === RIVAL) ? 'race-train' : 'race-invite';
-    for (const id of ['race-train', 'race-invite']) $(id).className = id === main ? 'main' : 'quiet';
-    $('race-copy').className = main === 'race-invite' ? 'main' : '';
+    // One main thing to do, and it goes first: to pass it on, or to train more after losing.
+    const lost = finished && judge(...flight.runs).winner === RIVAL;
+    const main = !$('race-form').hidden ? 'race-copy' : challenge || lost ? 'race-train' : 'race-invite';
+    for (const id of ['race-train', 'race-invite', 'race-copy']) $(id).className = id === main ? 'main' : id === 'race-copy' ? '' : 'quiet';
+    if (main !== 'race-copy' && $('race-actions').firstElementChild !== $(main)) $('race-actions').prepend($(main));
     if (this.flight) this.#tell();
   }
 

@@ -181,7 +181,7 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
 #front-what { min-height: 2.5em; font-size: 22px; line-height: 1.25; text-wrap: pretty; }
 #front-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; padding-top: 14px; }
 #front-actions .quiet { margin: 0; border-width: 1px; }
-#ride { min-height: 54px; min-width: 214px; padding-inline: 24px; font-size: 19px; }
+#ride.main, #race-go { min-height: 54px; min-width: 214px; padding-inline: 24px; font-size: 19px; }
 #lab[inert] #front-actions { opacity: .45; }
 #strip-key { padding: 22px 0 8px; color: var(--soft); font-size: 14px; }
 #strip { display: block; width: 100%; height: 64px; }
@@ -193,7 +193,8 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
   #front-title { font-size: clamp(42px, 14.5vw, 64px); }
   #front-what { min-height: 3.75em; font-size: 20px; }
   #front-actions { padding-top: 10px; justify-content: space-between; }
-  #ride { flex: 1 1 100%; }
+  #ride.main, #race-go { flex: 1 1 100%; }
+  #front-actions { column-gap: 14px; }
   #strip-key { padding-block: 12px 6px; font-size: 13px; }
   #strip { height: 44px; }
 }
@@ -205,16 +206,19 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
   #story { max-width: 21em; padding-top: 6px; }
   #front-what { min-height: 3.75em; font-size: 17px; }
   #front-actions { flex-wrap: nowrap; gap: 14px; padding-top: 6px; justify-content: flex-start; }
-  #ride { flex: none; padding-inline: 16px; font-size: 15px; }
+  #ride.main, #race-go { flex: none; padding-inline: 16px; font-size: 15px; }
+  #race-go { min-height: 44px; }
+  #race-note { padding-top: 2px; font-size: 14px; line-height: 1.3; }
   #strip-key { padding-block: 8px 4px; font-size: 12px; }
   #strip { height: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { #front-title { transition: none; } }
 
 /* The race, over the front page: at the top how it goes, and at the bottom, where the front page has its text, who won. */
-#front-notice { align-self: flex-start; max-width: 34em; margin-bottom: 20px; padding: 10px 14px; background: var(--raised); border-left: 4px solid var(--orange); border-radius: 3px; }
+#front-notice { margin-bottom: 14px; padding: 10px 14px; background: var(--raised); border-left: 4px solid var(--orange); border-radius: 3px; }
 #race-note { padding-top: 8px; color: var(--soft); text-wrap: pretty; overflow-wrap: anywhere; }
 .racing #front { visibility: hidden; }
+.racing header { position: relative; z-index: 2; }
 #race { --side: 32px; position: fixed; inset: 0; z-index: 1; overflow: hidden; pointer-events: none; font-variant-numeric: tabular-nums; }
 #race button, #race input, #race label { pointer-events: auto; }
 #race .mine { --own: var(--orange); }
@@ -222,6 +226,7 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
 .mark, .pips i { display: inline-block; flex: none; width: 10px; height: 10px; background: var(--own); border-radius: 50%; }
 .rival .mark, .rival .pips i { border-radius: 1px; transform: rotate(45deg) scale(.86); }
 #race-top { position: absolute; top: 76px; left: var(--side); display: grid; justify-items: start; gap: 10px; }
+#race-top::before { content: ""; position: absolute; z-index: -1; inset: -80px -140px -60px calc(-1 * var(--side)); background: radial-gradient(100% 100% at 0 0, rgb(13 16 15 / .86) 50%, transparent); }
 #race-clock { font: 700 64px/1 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; }
 #race-board { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto minmax(0, 11em) auto minmax(7.5em, auto); gap: 4px 12px; }
 #race-board li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; color: var(--soft); }
@@ -233,9 +238,9 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
 .pips .on { background: var(--own); border-color: var(--own); }
 .tag { position: absolute; top: 0; left: 0; display: flex; align-items: center; gap: 7px; max-width: 14em; padding: 2px 9px; background: rgb(13 16 15 / .72); border-radius: 3px; font-size: 14px; white-space: nowrap; }
 .tag span { overflow: hidden; text-overflow: ellipsis; }
-#race-count { position: absolute; inset: 0; display: grid; place-content: center; font: 700 min(34vh, 40vw)/1 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; text-shadow: 0 0 40px rgb(13 16 15 / .8); }
-#race-end { position: absolute; left: 0; bottom: 0; max-width: min(100%, 34rem); padding: 32px 24px 32px var(--side); }
-#race-end::before { content: ""; position: absolute; z-index: -1; inset: 0; background: linear-gradient(transparent, rgb(13 16 15 / .8) 25%); }
+#race-count { position: absolute; inset: 0; display: grid; place-content: start center; padding-top: max(12vh, 60px); font: 700 min(26vh, 36vw)/1 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; text-shadow: 0 0 40px rgb(13 16 15 / .8); }
+#race-end { position: absolute; left: 0; bottom: 0; max-width: min(100%, 38rem); padding: 32px 24px 32px var(--side); }
+#race-end::before { content: ""; position: absolute; z-index: -1; inset: -40px -160px 0 0; background: radial-gradient(100% 100% at 0 100%, rgb(13 16 15 / .86) 50%, transparent); }
 #race-title { font: 700 clamp(40px, 4.4vw, 76px)/.95 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; text-wrap: balance; overflow-wrap: anywhere; }
 #race-title:focus { outline: none; }
 #race-why { padding-top: 12px; font-size: 20px; line-height: 1.3; text-wrap: pretty; }
@@ -248,11 +253,13 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
 @media (max-width: 759px) {
   #race { --side: 18px; }
   #race-top { top: 60px; right: var(--side); gap: 6px; }
+  #race-top::before { right: calc(-1 * var(--side)); background: linear-gradient(rgb(13 16 15 / .8) 70%, transparent); }
   #race-clock { font-size: 44px; }
   #race-board { grid-template-columns: auto minmax(0, 1fr) auto minmax(5.6em, auto); gap: 4px 8px; width: 100%; font-size: 14px; }
   .pips { gap: 4px; }
   .pips i { width: 8px; height: 8px; }
   #race-leave { position: absolute; top: 2px; right: 0; }
+  #race-count { padding-top: 180px; }
   #race-end { width: 100%; max-width: none; padding: 24px var(--side) 18px; }
 }
 @media (orientation: landscape) and (max-height: 520px) {
