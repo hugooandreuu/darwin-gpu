@@ -68,7 +68,9 @@ export class Stage {
     const { camera, renderer } = this.current();
     if (this.fitted?.rooms !== rooms || this.fitted.framed !== camera.framed) {
       const { target, drum } = renderer.scene;
-      const far = fit(camera.framed, target, drum, rooms.far, rooms.texts);
+      let far = fit(camera.framed, target, drum, rooms.far, rooms.texts);
+      // On a phone this short nothing would be seen between the texts: the circuit goes behind the title.
+      if (far.focal < 0.5 * (rooms.far.right - rooms.far.left)) far = fit(camera.framed, target, drum, rooms.far, rooms.texts.slice(1));
       this.fitted = { rooms, framed: camera.framed, far, near: within(rooms.near) };
     }
     const { focal, centre } = between(this.fitted.far, this.fitted.near, follow);

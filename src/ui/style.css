@@ -197,4 +197,5 @@ body.front { height: auto; min-height: 100vh; min-height: 100dvh; display: flex;
   #strip-key { padding-block: 12px 6px; font-size: 13px; }
   #strip { height: 44px; }
 }
+@media (max-width: 759px) and (max-height: 720px) { #front { padding-top: 12px; } #front-title { font-size: 38px; } #story { padding-top: 0; } }
 @media (prefers-reduced-motion: reduce) { #front-title { transition: none; } }
