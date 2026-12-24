@@ -18,7 +18,7 @@ export class Front {
   /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused */
   constructor({ current, playing, play, run }) {
     Object.assign(this, { current, playing, run, on: false, target: null, rooms: null });
-    this.firsts = new WeakMap(); // laboratory → how many had crossed a ring at each second of its generation 0
+    this.firsts = new WeakMap(); // laboratory → {epoch, counts}: how many had crossed a ring at each second of its generation 0
     $('ride').onclick = () => (this.playing() ? this.#ride() : play());
     new ResizeObserver(() => this.on && this.current() && (this.#measure(), this.#strip())).observe($('strip'));
   }
@@ -56,7 +56,8 @@ export class Front {
     this.#look();
     this.show();
     const { lab } = this.current();
-    if (this.playing() || lab.sim.step) return;
+    if (lab.sim.step) return this.#count(); // it may be paused, and then nobody else would count
+    if (this.playing()) return;
     await this.run(STILL); // at the start they are all in one point
     if (this.on && lab === this.current().lab) this.#look();
   }
@@ -132,7 +133,7 @@ export class Front {
     }
     if (!lab.generation) return t(loaded ? 'whatLoaded' : 'whatFirst', values);
     if (!this.crossed) return t('whatStart', values);
-    const first = this.firsts.get(lab)?.[this.second];
+    const first = this.#firsts(lab)[this.second];
     const now = t(this.crossed === 1 ? 'whatNowOne' : 'whatNow', { ...values, c: count(this.crossed) });
     return first === undefined ? now : `${now} ${t('whatThen', { c: count(first) })}`;
   }
@@ -155,21 +156,26 @@ export class Front {
     this.show();
   }
 
+  /** What was counted in the generation 0 of this training: starting over brings another one. */
+  #firsts(lab) {
+    if (this.firsts.get(lab)?.epoch !== lab.epoch) this.firsts.set(lab, { epoch: lab.epoch, counts: [] });
+    return this.firsts.get(lab).counts;
+  }
+
   /** Reads from the graphics card how many rings each drone has crossed without crashing. */
   async #count() {
     const { lab, camera } = this.current();
     const { layout, buffers, n } = lab.sim;
-    const second = this.age / SECOND;
+    const { epoch } = lab;
+    const second = this.time / SECOND; // since the generation began: each circuit is compared with the same one of generation 0
     const state = new Uint32Array(await lab.sim.read(buffers.state));
+    if (!this.on || lab !== this.current().lab || epoch !== lab.epoch) return; // it was left or started over meanwhile
     const before = this.rings;
     const rings = Uint32Array.from({ length: n }, (_, i) => state[(i * layout.stride + layout.at.ring) / 4]);
     this.rings = rings;
     this.crossed = rings.reduce((sum, r) => sum + (r > 0), 0);
     this.second = second;
-    if (!lab.generation) {
-      if (!this.firsts.has(lab)) this.firsts.set(lab, []);
-      this.firsts.get(lab)[this.second] ??= this.crossed;
-    }
+    if (!lab.generation && Number.isInteger(second)) this.#firsts(lab)[second] ??= this.crossed;
     if (camera.follow && !this.lapse && !this.byHand) {
       const mine = rings[camera.picked];
       const crashed = mine < (before?.[camera.picked] ?? 0);

@@ -191,8 +191,8 @@ const texts = {
     en: 'Darwin GPU trains inside your graphics card using WebGPU. Open it in an up-to-date Chrome or Edge, in Safari 26, or on a computer. If you already use one of them, turn on hardware acceleration in its settings and restart it.',
   },
   about: {
-    es: 'Miles de drones que han aprendido solos a cruzar un circuito de aros. Tú eliges qué percibe la IA y qué se le premia, la ves aprender y te llevas la mejor.',
-    en: 'Thousands of drones that taught themselves to fly through a circuit of rings. You choose what the AI senses and what gets rewarded, watch it learn and take the best one with you.',
+    es: 'Miles de drones evolucionan en tu gráfica para cruzar un circuito de aros. Tú eliges qué percibe la IA y qué se le premia, la ves cambiar y te llevas la mejor.',
+    en: 'Thousands of drones evolve on your graphics card to fly through a circuit of rings. You choose what the AI senses and what gets rewarded, watch it change and take the best one with you.',
   },
   aboutImage: { es: 'Drones cruzando aros en un mundo en 3D', en: 'Drones flying through rings in a 3D world' },
   copy: { es: 'Copiar el enlace', en: 'Copy the link' },

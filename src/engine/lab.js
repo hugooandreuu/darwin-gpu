@@ -19,6 +19,16 @@ const PICK_SEED = 0x70000000;
 const EVAL_SEED = 0x60000000;
 const FINALISTS = 16;
 
+/** Which of the `n` brains that `at` returns is the most like this one. An untouched copy is its own original. */
+function closest(brain, n, at) {
+  let [best, least] = [0, Infinity];
+  for (let i = 0; i < n; i++) {
+    const gap = at(i).reduce((sum, w, k) => sum + (w - brain[k]) ** 2, 0);
+    if (gap < least) [best, least] = [i, gap];
+  }
+  return best;
+}
+
 export class Lab {
   #ancestors = new WeakMap(); // champion → the brain of the first generation it descends from
 
@@ -202,7 +212,7 @@ export class Lab {
    * Scores a brain in worlds never used for training, against random ones and against the best of the
    * first generation: beating chance may take no learning, only thousands to choose from.
    * The brain it descends from takes the same exam, and counts as that best one if it does better:
-   * whoever adds nothing to its own ancestor has not learned.
+   * whoever adds nothing to its own ancestor has not learned. If it had two parents, so does the one it resembles the most.
    * `without` lists sensors to switch off, to see how much the brain relies on them.
    * @param brain as `champion` returned it: a copy has no known ancestor
    * @returns {{champion:number, random:number, first:number|null, without:Object<string,number>}} in the
@@ -227,7 +237,10 @@ export class Lab {
       const exam = (i) => (at(i).every((w, k) => w === brain[k]) ? out.champion : run(at(i)));
       const best = await this.#bestOfFirst(founders, at);
       out.first = await exam(best);
-      if (ancestor !== best) out.first = Math.max(out.first, await exam(ancestor));
+      // With two parents, `roots` only follows one of them, and a child may take after the other.
+      const kin = new Set([ancestor, this.env.crossover ? closest(brain, n, at) : ancestor]);
+      kin.delete(best);
+      for (const i of kin) out.first = Math.max(out.first, await exam(i));
     }
     for (const id of without) out.without[id] = await run(brain, 1 << this.env.sensors.findIndex((s) => s.id === id));
     return out;

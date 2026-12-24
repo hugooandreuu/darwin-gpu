@@ -17,9 +17,10 @@ const at = (brains, i) => brains.slice(i * W, (i + 1) * W);
 /**
  * A laboratory after its first generation, where every reward is one number per brain.
  * @param meals (phase, i) => what brain `i` of the first generation eats: in training, or alone with its copies
+ * @param born (parent) => the brain of the first generation that a child of `parent` really copies
  * @returns {{lab:Lab, brains:Float32Array, chosen:number[]}} `chosen` lists who played to be the best
  */
-async function trained(t, meals, rewards) {
+async function trained(t, meals, rewards, env = creatures, born = (parent) => parent) {
   const chosen = [];
   let brains; // the first generation
   t.mock.method(Sim, 'create', async () => ({
@@ -29,7 +30,7 @@ async function trained(t, meals, rewards) {
     run() {},
     breed(parents) { this.parents = parents; },
     async read(_, from, bytes) {
-      return Float32Array.from({ length: bytes / 4 }, (_, k) => brains[(this.parents[Math.floor(k / W)] & ~ELITE) * W + (k % W)]).buffer;
+      return Float32Array.from({ length: bytes / 4 }, (_, k) => brains[born(this.parents[Math.floor(k / W)] & ~ELITE) * W + (k % W)]).buffer;
     },
     async readTotals() {
       const alone = this.now.length === W ? Array.from({ length: N }, (_, i) => i).find((i) => at(brains, i).every((w, k) => w === this.now[k])) : RANDOM;
@@ -42,7 +43,7 @@ async function trained(t, meals, rewards) {
       return totals;
     },
   }));
-  const lab = await Lab.create(null, creatures, { population: N, hidden: shape.hidden, rewards });
+  const lab = await Lab.create(null, env, { population: N, hidden: shape.hidden, rewards });
   await lab.tick(1e9);
   return { lab, brains, chosen };
 }
@@ -61,6 +62,17 @@ test('a brain that nobody evolved has not learned, whoever wins the choice', asy
   assert.deepEqual(brain, at(brains, 40));
   const scores = await lab.evaluate(brain);
   assert.deepEqual([scores.champion, scores.random, scores.first], [66, 17, 66]);
+  assert.equal(verdict(scores, creatures.metric.margin).learned, false);
+});
+
+test('nor has one that came whole from its second parent', async (t) => {
+  // Everybody seems to descend from brain 0 and is a copy of 40.
+  const meals = (phase, i) => (phase === PHASE.train ? { food: 70 - i } : { food: i === 40 ? 66 : 30 });
+  const { lab, brains } = await trained(t, meals, {}, { ...creatures, crossover: true }, () => 40);
+  const brain = await lab.champion();
+  assert.deepEqual(brain, at(brains, 40));
+  const scores = await lab.evaluate(brain);
+  assert.equal(scores.first, 66);
   assert.equal(verdict(scores, creatures.metric.margin).learned, false);
 });
 
