@@ -39,10 +39,10 @@ const texts = {
   },
 
   raceGo: { es: 'Echar una carrera', en: 'Race it' },
-  raceNeeds: { es: 'Para competir, tu mejor dron tiene que acabar {need} de {all} circuitos nuevos.', en: 'To race, your best drone has to complete {need} of {all} new circuits.' },
+  raceNeeds: { es: 'Tu dron compite cuando acabe {need} de {all} circuitos.', en: 'Your drone can race once it completes {need} of {all} circuits.' },
   raceSoFar: { es: 'Ya acaba {laps}.', en: 'So far: {laps}.' },
-  raceReady: { es: 'Tu mejor dron ya acaba {laps} de {all} circuitos nuevos.', en: 'Your best drone now completes {laps} of {all} new circuits.' },
-  raceHouse: { es: 'Rival: el dron de la casa, con {g} generaciones.', en: 'Rival: the house drone, {g} generations old.' },
+  raceReady: { es: 'Ya acaba {laps} de {all} circuitos.', en: 'It now completes {laps} of {all} circuits.' },
+  raceHouse: { es: 'Rival: el dron de la casa, {g} generaciones.', en: 'Rival: the house drone, {g} generations.' },
   raceWaits: { es: '{name} te espera.', en: '{name} is waiting for you.' },
   raceWaitsNobody: { es: 'Tu rival te espera.', en: 'Your rival is waiting for you.' },
   raceDamaged: { es: 'Este enlace de carrera está incompleto o roto. Pide que te lo manden otra vez. Mientras, puedes entrenar el tuyo.', en: 'This race link is incomplete or broken. Ask for it again. Meanwhile, you can train your own drone.' },

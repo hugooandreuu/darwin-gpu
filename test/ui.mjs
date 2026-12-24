@@ -261,7 +261,7 @@ async function front() {
     const canvas = document.querySelector('#view').getBoundingClientRect();
     const words = document.createRange();
     words.selectNodeContents(document.querySelector('#front-title'));
-    const texts = [words, ...document.querySelectorAll('#story > *, #front-actions > *, #strip-key')].flatMap((e) => [...e.getClientRects()]);
+    const texts = [words, ...document.querySelectorAll('#story > *, #front-actions > *, #strip-key, #to-lab')].flatMap((e) => [...e.getClientRects()]);
     const view = orbit(stage.view(canvas.width, canvas.height, 1, stage.rooms()), canvas.width, canvas.height);
     const wrong = [];
     for (let a = 0; a < 48; a++) for (const [r, y] of [[12.35, 5.4], [12.35, 1.8], [11.3, 6.5], [11.3, 0.7]]) {
@@ -283,7 +283,8 @@ async function front() {
   check((await js('innerWidth')) === 1440 && share >= 0.5, `front: and it takes at least half of the width (${(share * 100).toFixed(1)} %)`);
   console.log(told.map((said) => `     ${said}`).join('\n'));
   check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
-  await until(`/generación 0, a estas alturas/.test(document.querySelector('#front-what').textContent)`);
+  // Not in the first second of a generation: only one is across by then, and the text says it without a figure.
+  await until(`/han cruzado.*generación 0, a estas alturas/.test(document.querySelector('#front-what').textContent)`);
   const [now, , before] = (await text('#front-what')).match(/\d+(\.\d{3})*(?=[ .])/g).map((v) => +v.replace('.', ''));
   check((await generation()) >= 5 && now > 0, `front: nobody pressed anything and it has advanced. ${await story()}`);
   check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before})`);
@@ -293,11 +294,12 @@ async function front() {
   // The keyboard goes through what is on the front page and nothing else.
   await js(`document.activeElement.blur()`);
   const stops = [];
-  for (let k = 0; k < 5; k++) {
+  const offer = await shown('#race-go'); // by now there is one that can race, unless the graphics card is slow
+  for (let k = 0; k < (offer ? 6 : 5); k++) {
     await press('Tab', 9);
     stops.push(await focused());
   }
-  check(stops.join() === 'language,ride,front-play,to-lab,view', `front: the keyboard finds only what is there (${stops})`);
+  check(stops.join() === `language,${offer ? 'race-go,' : ''}ride,front-play,to-lab,view`, `front: the keyboard finds only what is there (${stops})`);
   check((await visible('#experiment, #mind, #tools, #challenges, #result, #play')).length === 0, 'front: the panels of the laboratory are away');
   const { nodes } = await send('Accessibility.getFullAXTree');
   const controls = nodes.filter((n) => !n.ignored && ['button', 'link', 'image', 'img', 'application', 'heading'].includes(n.role?.value));
@@ -466,6 +468,11 @@ async function race() {
   await phone();
   await sleep(300);
   check(await inside(), 'race: and standing');
+  await size(320, 640, true);
+  await sleep(600);
+  await shot('ready-320x640');
+  const apart = () => js(`(() => { const [a, b] = ['#front-play', '#to-lab'].map((s) => document.querySelector(s).getBoundingClientRect()); return a.right < b.left || a.bottom <= b.top; })()`);
+  check((await inside()) && (await apart()), 'race: and in a small one');
   await laptop();
 
   // The training waits.
@@ -816,7 +823,7 @@ async function page() {
   await click('#challenges [data-value=lander]');
   await click('#save-json');
   await until(`document.querySelector('#file-message').textContent.includes('lander')`);
-  await sleep(300);
+  while (!fs.existsSync(kept)) await sleep(50); // its name again: the one before was cleared
   await js(`(() => {
     window.read = Blob.prototype.text;
     Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
@@ -828,7 +835,7 @@ async function page() {
   await loadFile(kept);
   await js('window.release()');
   await sleep(1500);
-  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it');
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it: ' + (await text('#file-message')));
 
   // Nor when it was read in time but an exam delays its laboratory: the last file is broken, and that is what stays.
   const inQueue = await js(`(async () => {

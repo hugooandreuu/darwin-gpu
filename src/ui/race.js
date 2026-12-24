@@ -6,7 +6,7 @@ import { orbit, project, within } from '../render/space.js';
 import { $, el } from './dom.js';
 import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, judge, over } from './duel.js';
 import { GENERATIONS, HOUSE } from './house.js';
-import { count, local, t } from './i18n.js';
+import { local, t } from './i18n.js';
 import { LinkError, readLink, writeLink } from './link.js';
 
 export const RACE = '#race='; // the address of a challenge, before the text that link.js writes
