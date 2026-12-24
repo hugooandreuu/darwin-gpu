@@ -2,4 +2,4 @@ import creatures from './creatures.js';
 import lander from './lander.js';
 import drone from './drone.js';
 
-export const environments = [creatures, lander, drone];
+export const environments = [drone, creatures, lander];

@@ -19,14 +19,31 @@
 <link rel="stylesheet" href="src/ui/style.css">
 <script type="module" src="src/ui/main.js"></script>
 </head>
-<body>
+<body class="front">
 <header>
   <h1>Darwin GPU</h1>
+  <a id="to-front" class="quiet" href="#" data-t="toFront"></a>
   <div id="challenges" class="tabs" role="group" data-label="challenge"></div>
   <button id="language" class="quiet" data-t="switchLanguage"></button>
 </header>
 
 <main id="lab" inert>
+  <section id="front" aria-labelledby="front-title">
+    <h2 id="front-title" data-t="frontTitle"></h2>
+    <div id="story">
+      <p id="front-when"></p>
+      <p id="front-what"></p>
+    </div>
+    <div id="front-actions">
+      <button id="ride" class="main"></button>
+      <button id="front-play" class="quiet" data-t="pause"></button>
+      <a id="to-lab" class="quiet" href="#laboratory" data-t="toLab"></a>
+    </div>
+    <p id="strip-key" data-t="stripKey"></p>
+    <canvas id="strip" role="img"></canvas>
+    <p id="front-status" class="unseen" role="status"></p>
+  </section>
+
   <section id="stage" data-label="world">
     <p id="blurb"></p>
     <div id="world">

@@ -1,5 +1,42 @@
 // Interface texts. Environments bring their own, already in both languages.
 const texts = {
+  frontTitle: { es: 'Nadie les ha enseñado a volar', en: 'Nobody taught them to fly' },
+  ride: { es: 'Súbete a un dron', en: 'Get on a drone' },
+  getOff: { es: 'Bájate del dron', en: 'Get off the drone' },
+  fly: { es: 'Échalos a volar', en: 'Let them fly' },
+  toLab: { es: 'Abrir el laboratorio', en: 'Open the laboratory' },
+  toFront: { es: 'Portada', en: 'Front page' },
+  whenReal: { es: 'Generación {g}, a velocidad real', en: 'Generation {g}, at real speed' },
+  whenLapse: { es: 'Generación {g}, a cámara rápida', en: 'Generation {g}, in time-lapse' },
+  whenAboard: { es: 'Generación {g}, a bordo del dron {i}', en: 'Generation {g}, aboard drone {i}' },
+  whenPaused: { es: 'Generación {g}, en pausa', en: 'Generation {g}, paused' },
+  whatFirst: {
+    es: 'Son {n} drones, cada uno con una IA diminuta hecha al azar. Se estrellan.',
+    en: '{n} drones, each with a tiny AI made at random. They crash.',
+  },
+  whatLoaded: {
+    es: 'Son {n} drones y todos descienden de la IA que has cargado.',
+    en: '{n} drones, and they all descend from the AI you loaded.',
+  },
+  whatLapse: {
+    es: 'Los mejores tienen crías casi iguales a ellos. El resto desaparece.',
+    en: 'The best ones have offspring almost like them. The rest disappear.',
+  },
+  whatStart: { es: 'Salen {n} drones, crías de los mejores de la anterior.', en: '{n} drones set off, offspring of the best ones before them.' },
+  whatNow: { es: '{c} de {n} ya han cruzado un aro y siguen volando.', en: '{c} of {n} have flown through a ring and are still flying.' },
+  whatNowOne: { es: 'Uno de {n} ya ha cruzado un aro y sigue volando.', en: 'One of {n} has flown through a ring and is still flying.' },
+  whatThen: { es: 'En la generación 0, a estas alturas, {c}.', en: 'In generation 0, by this point, {c}.' },
+  aboardNone: { es: 'Todavía no ha cruzado ningún aro.', en: 'It has not flown through any ring yet.' },
+  aboardOne: { es: 'Ya ha cruzado un aro.', en: 'It has flown through one ring.' },
+  aboardMany: { es: 'Lleva {r} aros seguidos.', en: 'It has flown through {r} rings in a row.' },
+  aboardLost: { es: 'El otro se ha estrellado y has saltado a este.', en: 'The other one crashed and you jumped to this one.' },
+  stripKey: { es: 'Cada raya es una generación. Más alta, más aros seguidos.', en: 'Each mark is a generation. The taller, the more rings in a row.' },
+  strip: { es: 'Aros seguidos de cada generación. Todavía no ha terminado ninguna.', en: 'Rings in a row of each generation. None has finished yet.' },
+  stripLive: {
+    es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera y {now} en la última, tras {g} generaciones.',
+    en: 'Rings in a row of each generation, on average per attempt: {first} in the first one and {now} in the last one, after {g} generations.',
+  },
+
   challenge: { es: 'Elige un reto', en: 'Pick a challenge' },
   switchLanguage: { es: 'English', en: 'Español' },
   world: { es: 'El mundo', en: 'The world' },

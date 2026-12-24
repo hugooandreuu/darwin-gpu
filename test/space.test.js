@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { orbit, pickAt, project } from '../src/render/space.js';
+import { SWAY, fit, orbit, pickAt, project } from '../src/render/space.js';
+import drone from '../src/render/drone.js';
 
 const near = (a, b) => a.forEach((v, k) => assert.ok(Math.abs(v - b[k]) < 1e-9, `${a} is not ${b}`));
 
@@ -36,4 +37,30 @@ test('a tap picks the one in front of those it touches, and only then the neares
   assert.equal(pick([[3, 0, 0]], [0, 0], { reach: Infinity }), 0);
   assert.equal(pick([[0, 0, 4], [0, 0, 0], [0, 0, -3]], [0, 0], { picked: 1, follow: true }), 1, 'one that is not drawn hides nobody');
   assert.equal(pick([[0, 0, 0], [0.35, 0, -3]], [55, 0], { picked: 0, follow: true }), 0, 'the chosen one is drawn larger');
+});
+
+test('on the front page the circuit stays clear of the texts and of the edges, wherever the camera sways', () => {
+  // [width, height, how much the header, the title and the lines at the bottom take], as measured on the page.
+  const pages = [
+    [1440, 900, 72, { top: 84, right: 666, bottom: 268 }, { top: 624, right: 560, bottom: 800 }],
+    [1024, 700, 72, { top: 84, right: 560, bottom: 240 }, { top: 430, right: 560, bottom: 600 }],
+    [390, 844, 60, { top: 70, right: 300, bottom: 236 }, { top: 545, right: 390, bottom: 770 }],
+  ];
+  const { space, target, drum } = drone;
+  for (const [w, h, header, ...boxes] of pages) {
+    const part = { left: 16 - w / 2, top: header - h / 2, right: w / 2 - 16, bottom: h - 70 - h / 2 };
+    const texts = boxes.map((b) => ({ top: b.top - h / 2, right: b.right - w / 2, bottom: b.bottom - h / 2 }));
+    const frame = fit(space, target, drum, part, texts);
+    assert.ok(frame.focal > 0.45 * w, `${w}x${h}: and it is not tiny (${frame.focal})`);
+    for (let k = 0; k < 400; k++) {
+      const [side, rise] = [(k % 20) / 19, Math.floor(k / 20) / 19];
+      const view = orbit({ yaw: space.yaw + SWAY.yaw * side, pitch: space.pitch + SWAY.pitch * rise, near: space.near, far: space.far * (1 - SWAY.far * side), follow: 0, frame }, w, h);
+      // The outermost points that a ring can reach, all around: up to 11.25 m from the middle and 5.4 m high, and 1.1 m of radius.
+      for (let a = 0; a < 24; a++) for (const [r, y] of [[12.35, 5.4], [12.35, 1.8], [11.3, 6.5], [11.3, 0.7]]) {
+        const [x, down] = project(view, target, [r * Math.cos((a * Math.PI) / 12), y, r * Math.sin((a * Math.PI) / 12)]);
+        assert.ok(x > part.left && x < part.right && down > part.top && down < part.bottom, `${w}x${h}: a ring leaves the page at ${x}, ${down}`);
+        assert.ok(texts.every((t) => x > t.right || down < t.top || down > t.bottom), `${w}x${h}: a ring is under the text at ${x}, ${down}`);
+      }
+    }
+  }
 });

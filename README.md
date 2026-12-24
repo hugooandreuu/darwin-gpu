@@ -8,6 +8,8 @@ Train your own tiny neural network by evolution, on your GPU, in the browser. No
 
 You choose what the AI can sense, what it can do and what it gets rewarded for. Thousands of copies try, the best have children with small mutations, and the behaviour appears on its own. Then you test your AI against random ones and download it.
 
+It opens on the drone race, already running: a few seconds of the first generation at real speed, a time-lapse of 30 generations, and real speed again. Everything you can change, test and download is in the laboratory (`#laboratory`), with the same training.
+
 ## Run it
 
 ```

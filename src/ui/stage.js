@@ -1,6 +1,6 @@
 // The world on screen: camera, pointer, touch and keyboard.
 import { $, choice, press } from './dom.js';
-import { orbit, pickAt } from '../render/space.js';
+import { SWAY, between, eyeOf, fit, orbit, pickAt, within } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
 const LOOK = 'look';
@@ -9,11 +9,18 @@ const REACH = 40; // how far from a drone a tap still picks it, in CSS pixels
 const canvas = $('view');
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const wrap = (v, size) => ((v % size) + size) % size;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const REST = 8000; // ms without anybody touching the camera until it moves on its own
+const BOARDING = 900; // ms to get from the view of everybody to right behind one of them, or back
 
 export class Stage {
-  /** @param current () => session; @param onPick (agent) => void; @param onPause () => void */
-  constructor({ current, onPick, onPause }) {
-    Object.assign(this, { current, onPick, onPause, tool: LOOK });
+  /**
+   * @param current () => session; @param onPick (agent) => void; @param onPause () => void
+   * @param rooms () => where the scene may be, in CSS pixels from the middle of the picture, or null if there is no text on it:
+   * {far, texts, near}, the part for the whole scene, the texts in it to go around, and the part for following somebody
+   */
+  constructor({ current, onPick, onPause, rooms }) {
+    Object.assign(this, { current, onPick, onPause, rooms, tool: LOOK, held: -REST, drawn: 0, step: 0, aboard: 0 });
     this.context = canvas.getContext('webgpu');
     new ResizeObserver(() => this.#resize()).observe(canvas);
 
@@ -33,19 +40,41 @@ export class Stage {
 
   /** A camera for a new session. */
   static camera(env, scene) {
-    if (scene.space) return { ...scene.space, picked: 0, follow: false };
+    if (scene.space) {
+      const tall = canvas.clientHeight > canvas.clientWidth * 1.3; // from higher up, the circuit fills more of a tall screen
+      const pitch = scene.space.pitch + (tall ? 0.22 : 0);
+      return { ...scene.space, pitch, framed: { pitch, far: scene.space.far }, drift: calm.matches ? 0 : 1.2, picked: 0, follow: false };
+    }
     const [x0, y0, x1, y1] = env.bounds;
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: canvas.clientWidth < 600 ? 2.4 : 3.2, picked: 0, follow: false };
   }
 
-  /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel. */
-  view(width, height, ratio) {
+  /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel, and `rooms` where the scene may be. */
+  view(width, height, ratio, rooms = null) {
     const { camera, env, renderer } = this.current();
-    if (renderer.scene.space) return { ...camera, scale: ratio, follow: camera.follow && !this.hurry };
+    if (renderer.scene.space) {
+      const now = { ...camera, ...this.#drifted(camera) };
+      const follow = this.aboard * this.aboard * (3 - 2 * this.aboard);
+      return { ...now, pitch: now.pitch + (now.tilt - now.pitch) * follow, scale: ratio, follow, frame: rooms && this.#frame(rooms, follow, ratio), marked: !rooms, glide: !calm.matches };
+    }
     const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
     if (renderer.scene.fit) return { ...base, ...renderer.scene.fit(width, height) };
     // Never show more than one copy of a world that wraps around.
     return { ...base, scale: Math.max(base.scale, Math.max(width, height) / (env.bounds[2] - env.bounds[0])) };
+  }
+
+  /** Where the scene goes on a page that also has text: whole and as large as it fits. It stays there however the camera is moved by hand. */
+  #frame(rooms, follow, ratio) {
+    const { camera, renderer } = this.current();
+    if (this.fitted?.rooms !== rooms || this.fitted.framed !== camera.framed) {
+      const { target, drum } = renderer.scene;
+      let far = fit(camera.framed, target, drum, rooms.far, rooms.texts);
+      // On a phone this short nothing would be seen between the texts: the circuit goes behind the title.
+      if (far.focal < 0.5 * (rooms.far.right - rooms.far.left)) far = fit(camera.framed, target, drum, rooms.far, rooms.texts.slice(1));
+      this.fitted = { rooms, framed: camera.framed, far, near: within(rooms.near) };
+    }
+    const { focal, centre } = between(this.fitted.far, this.fitted.near, follow);
+    return { focal: focal * ratio, centre: centre.map((v) => v * ratio) };
   }
 
   /** Redraws the buttons that depend on the challenge and the language. */
@@ -61,13 +90,49 @@ export class Stage {
     canvas.setAttribute('aria-label', t(this.scene.space ? 'canvasSpace' : this.scene.fit ? 'canvasFit' : 'canvas'));
   }
 
+  /** A 3D camera that nobody touches sways around where it was left; `drift` is how far along it is, and 0 is at rest. */
+  #drifted({ yaw, pitch, near, far, turn, tilt, drift }) {
+    const [side, rise] = [(1 - Math.cos(drift)) / 2, (1 - Math.cos(drift * 0.62)) / 2];
+    return {
+      ...{ yaw: yaw + SWAY.yaw * side, pitch: Math.min(1.5, pitch + SWAY.pitch * rise), far: far * (1 - SWAY.far * side) },
+      ...{ turn: turn + 0.25 * side, tilt: Math.min(1.5, tilt + 0.06 * rise), near: near * (1 - 0.1 * rise) }, // behind somebody
+    };
+  }
+
+  /** Whoever touches the camera takes it from where it is, without a jump. */
+  #hold() {
+    const { camera } = this.current();
+    this.held = performance.now();
+    if (camera.drift) Object.assign(camera, this.#drifted(camera), { drift: 0 });
+  }
+
+  /** Gets on board or off little by little; at once in a time-lapse, on arriving, or with reduced motion. */
+  #board(passed) {
+    const { camera } = this.current();
+    const goal = +(camera.follow && !this.hurry);
+    const most = this.hurry || calm.matches || this.boarded !== camera ? 1 : passed / BOARDING;
+    this.aboard += clamp(goal - this.aboard, -most, most);
+    this.boarded = camera;
+  }
+
+  #sway() {
+    const { camera, lab } = this.current();
+    const now = performance.now();
+    this.#board(now - this.drawn);
+    const moving = lab.sim.step !== this.step; // paused, the picture is still
+    if (this.scene.space && moving && !calm.matches && !this.drag && now - this.held > REST) camera.drift += Math.min(now - this.drawn, 100) * 0.00014;
+    [this.drawn, this.step] = [now, lab.sim.step];
+  }
+
   draw() {
-    this.current().renderer.draw(this.context, this.view(canvas.width, canvas.height, this.ratio));
+    this.#sway();
+    this.current().renderer.draw(this.context, this.view(canvas.width, canvas.height, this.ratio, this.rooms()));
   }
 
   zoom(factor) {
     const { camera } = this.current();
     if (this.scene.space) {
+      this.#hold();
       if (camera.follow && !this.hurry) camera.near = clamp(camera.near / factor, 2, 40);
       else camera.far = clamp(camera.far / factor, 8, 60);
       return;
@@ -113,6 +178,7 @@ export class Stage {
     if (e.button) return;
     canvas.setPointerCapture(e.pointerId);
     this.drag = { x: e.clientX, y: e.clientY, moved: false };
+    this.#hold();
     if (this.tool !== LOOK) this.#paint(this.#toWorld(e));
   }
 
@@ -136,8 +202,11 @@ export class Stage {
     if (this.scene.fit) return;
     const { camera, env } = this.current();
     if (this.scene.space) {
-      camera.yaw += dx * 0.006;
-      camera.pitch = clamp(camera.pitch - dy * 0.005, 0.03, 1.5);
+      this.#hold();
+      // Following somebody, it moves around them and keeps that angle when they turn.
+      const [round, over] = camera.follow && !this.hurry ? ['turn', 'tilt'] : ['yaw', 'pitch'];
+      camera[round] += dx * 0.006;
+      camera[over] = clamp(camera[over] - dy * 0.005, 0.03, 1.5);
       return;
     }
     if (camera.follow) return void this.#stopFollowing();
@@ -183,14 +252,13 @@ export class Stage {
     if (!e && camera.follow) return void (camera.follow = false);
     const box = canvas.getBoundingClientRect();
     const pointer = e ? [e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2] : [0, 0];
-    const at = await renderer.scene.positions(lab);
-    const view = this.view(box.width, box.height, 1);
-    const target = view.follow ? at(camera.picked) : renderer.scene.target;
-    const best = pickAt(orbit(view, box.width, box.height), target, at, lab.sim.n, pointer, {
+    const view = this.view(box.width, box.height, 1, this.rooms());
+    const [at, { target, ...axes }] = await Promise.all([renderer.scene.positions(lab), eyeOf(lab, renderer.eye)]);
+    const best = pickAt({ ...orbit(view, box.width, box.height), ...axes }, target, at, lab.sim.n, pointer, {
       reach: e ? REACH : Infinity,
       reaches: renderer.scene.reaches,
       picked: camera.picked,
-      follow: view.follow,
+      follow: view.follow > 0.5,
     });
     if (best === null) camera.follow = false;
     else this.#choose(session, best);
