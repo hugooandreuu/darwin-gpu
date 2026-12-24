@@ -15,9 +15,9 @@ const EDGE = 10; // px that the scene leaves around it
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Front {
-  /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused */
-  constructor({ current, playing, play, run }) {
-    Object.assign(this, { current, playing, run, on: false, target: null, rooms: null });
+  /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused; @param race the one of race.js */
+  constructor({ current, playing, play, run, race }) {
+    Object.assign(this, { current, playing, run, race, on: false, target: null, rooms: null });
     this.firsts = new WeakMap(); // laboratory → how many had crossed a ring at each second of its generation 0
     $('ride').onclick = () => (this.playing() ? this.#ride() : play());
     new ResizeObserver(() => this.on && this.current() && (this.#measure(), this.#strip())).observe($('strip'));
@@ -106,6 +106,13 @@ export class Front {
       return;
     }
     const { camera, lab, loaded } = this.current();
+    const { ready, note, notice } = this.race;
+    $('front-notice').hidden = !notice;
+    $('front-notice').textContent = notice ? t(notice) : '';
+    $('race-note').textContent = note;
+    $('race-go').hidden = !ready;
+    $('race-go').className = ready ? 'main' : '';
+    $('ride').className = ready ? 'quiet' : 'main';
     $('front').classList.toggle('aboard', camera.follow);
     const aboard = camera.follow && !this.lapse;
     const values = { g: count(lab.generation), n: count(lab.sim.n) };
@@ -117,10 +124,10 @@ export class Front {
     this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
-    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse}`;
+    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready}`;
     if (turn === this.said) return;
     this.said = turn;
-    $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}`;
+    $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}${ready ? ` ${note}` : ''}`;
   }
 
   #what(aboard, values, loaded, lab) {

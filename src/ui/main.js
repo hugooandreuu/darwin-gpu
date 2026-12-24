@@ -11,6 +11,7 @@ import { showExperiment } from './experiment.js';
 import { FileError, download, readBrain } from './files.js';
 import { Front } from './front.js';
 import { count, language, local, pick, setLanguage, t, translatePage } from './i18n.js';
+import { RACE, Race } from './race.js';
 import { showResult } from './result.js';
 import { Stage } from './stage.js';
 import { Video } from './video.js';
@@ -24,7 +25,7 @@ const LAB = '#laboratory'; // the address of the laboratory; without it, the fro
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const phone = matchMedia('(pointer: coarse)').matches;
 
-let device, stage, video, front;
+let device, stage, video, front, race;
 let session; // the challenge on screen
 const sessions = new Map(); // one per challenge, so changing between them loses nothing
 let speed = 'normal';
@@ -158,7 +159,9 @@ async function look(now) {
 
 async function frame(now, elapsed) {
   while (jobs.length) await jobs.shift()();
+  if (race.on) return race.frame(elapsed);
   if (!session) return;
+  if (front.on) await race.prepare();
   stage.hurry = playing && (front.on ? front.lapse : session.goal !== null || speed === 'max');
   if (playing) {
     const { step } = session.lab.sim;
@@ -398,13 +401,21 @@ function place() {
       shown = last;
     }
   } else {
+    race.close();
     front.leave();
     if (session) open(sessions.get(shown));
   }
 }
+/** Shows the challenge that the address brings, if there is one. */
+function receive() {
+  if (!location.hash.startsWith(RACE)) return false;
+  race.open(location.hash.slice(RACE.length));
+  return race.on;
+}
 addEventListener('hashchange', () => {
   place();
   scrollTo(0, 0);
+  if (receive()) return;
   // Whoever uses the keyboard goes on from the way back.
   $(front.on ? 'to-lab' : 'to-front').focus({ preventScroll: true });
 });
@@ -444,6 +455,7 @@ function showLoading() {
   front.show();
 }
 let redraw = () => {
+  race.show();
   if (!session) return showLoading();
   brainView.build(session.lab);
   seenAt = null;
@@ -495,6 +507,7 @@ async function start() {
 
   stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing), rooms: () => front.rooms });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+  race.begin(device, stage);
   new ResizeObserver(() => session && showChart()).observe($('chart'));
   build(environments[0]);
   await run();
@@ -503,12 +516,15 @@ addEventListener('unhandledrejection', (e) => {
   e.preventDefault(); // `failed` tells it, and to the person too
   failed(e.reason);
 });
+race = new Race({ current: () => session, play: () => setPlaying(true), changed: () => front.show() });
 front = new Front({
+  race,
   current: () => session,
   playing: () => playing,
   play: () => setPlaying(true),
   run: (steps) => betweenFrames(() => session.lab.tick(steps)).then(showProgress),
 });
 place();
+receive();
 showLoading();
 start().catch(failed);

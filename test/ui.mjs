@@ -1,4 +1,4 @@
-// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page]
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race]
 // Without a part it runs all of them at once, each in its own Chrome.
 // Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
 
 const CHALLENGES = ['creatures', 'lander', 'drone'];
-const PARTS = [...CHALLENGES, 'page'];
+const PARTS = [...CHALLENGES, 'page', 'race'];
 const part = process.argv[2];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
@@ -123,6 +123,7 @@ const loadFile = async (file) => {
   await send('DOM.setFileInputFiles', { nodeId, files: [file] });
   await until(`document.querySelector('#file-message').textContent`);
 };
+const focused = () => js(`document.activeElement.id`);
 const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
 
 const choose = async (env) => {
@@ -235,7 +236,6 @@ async function front() {
   const press = async (name, code) => {
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined, windowsVirtualKeyCode: code });
   };
-  const focused = () => js(`document.activeElement.id`);
   const visible = (s) => js(`[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.checkVisibility()).map((e) => e.id || e.textContent)`);
   /** Shows the page at seconds 1, 5 and 15 from asking for it, and returns the story of each one. */
   const watch = async (name) => {
@@ -409,6 +409,161 @@ async function front() {
 }
 
 /** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
+/** The race against the house drone, the challenge by link, and the links that cannot be opened. */
+async function race() {
+  const phone = () => size(390, 844, true);
+  const laptop = () => size(1440, 900);
+  const both = async (name) => {
+    await phone();
+    await sleep(400);
+    await shot(`${name}-390x844`);
+    await laptop();
+    await sleep(400);
+    await shot(`${name}-1440x900`);
+  };
+  const shown = (s) => js(`!!document.querySelector(${JSON.stringify(s)})?.checkVisibility()`);
+  const mains = () => js(`[...document.querySelectorAll('#front .main, #race .main')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.id).join()`);
+  const fits = () => js(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#race *')].filter((e) => e.checkVisibility() && !e.closest('.tag, .unseen')).every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; })`);
+  /** What the training is at: its generation, its step and every weight of its brains. */
+  const training = () => js(`(async () => {
+    const lab = window.lab;
+    const sim = lab.sim;
+    const bytes = new Uint8Array(await sim.read(sim.weights, 0, sim.weights.size));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].join();
+    return [lab.generation, sim.step, lab.epoch, hash].join(' ');
+  })()`);
+  const catchLab = () => js(`(async () => {
+    const { Lab } = await import('/src/engine/lab.js');
+    const tick = Lab.prototype.tick;
+    window.lab = await new Promise((ok) => (Lab.prototype.tick = function (...a) { ok(this); return tick.apply(this, a); }));
+    Lab.prototype.tick = tick;
+  })()`);
+  /** The longest frame and the median one in some seconds, in ms. */
+  const pace = (seconds) => js(`new Promise((ok) => { const gaps = []; let last = performance.now(); const end = last + ${seconds * 1000}; requestAnimationFrame(function next(now) { gaps.push(now - last); last = now; if (now < end) return requestAnimationFrame(next); gaps.sort((a, b) => a - b); ok([gaps[gaps.length >> 1], gaps[Math.floor(gaps.length * .99)], gaps.at(-1)].map(Math.round).join(' / ')); }); })`);
+  const ended = () => until(`document.querySelector('#race').checkVisibility() && document.querySelector('#race-end').checkVisibility() && !document.querySelector('#race-top').hidden`, 90);
+  const halfway = () => until(`document.querySelectorAll('#race .pips .on').length >= 8`, 60);
+
+  await open('');
+  await sleep(1500);
+  check(!(await shown('#race-go')) && /48 de 64/.test(await text('#race-note')) && (await mains()) === 'ride', `race: at first it says what is missing. ${await text('#race-note')}`);
+  await catchLab();
+  const t0 = Date.now();
+  await until(`!document.querySelector('#race-go').hidden`, 300);
+  console.log(`     offered after ${((Date.now() - t0) / 1000).toFixed(0)} s, at ${await text('#front-when')}`);
+  console.log(`     ${await text('#race-note')}`);
+  check((await mains()) === 'race-go' && (await shown('#ride')), 'race: when it is offered it is the main thing, and riding a drone is still there');
+  console.log(`     frames while training, ms (median / 99 % / longest): ${await pace(10)}`);
+  await both('ready');
+
+  // The training waits.
+  await click('#race-go');
+  await until(`!document.querySelector('#race-count').hidden`, 30);
+  const before = await training();
+  await shot('countdown');
+  check(await js(`document.activeElement.id === 'race-leave' && document.querySelector('#stage').inert`), 'race: the keyboard goes to the race');
+  await halfway();
+  await shot('race-1440x900');
+  await phone();
+  await sleep(1200);
+  check(await fits(), 'race: it fits in a phone');
+  await shot('race-390x844');
+  await laptop();
+  await ended();
+  await sleep(600);
+  check((await training()) === before, `race: the training is the same after it (${before.split(' ').slice(0, 3)})`);
+  check((await mains()).split(',').length === 1, `race: a single main button at the end (${await mains()})`);
+  const result = `${await text('#race-title')}. ${await text('#race-why')} | ${(await js(`[...document.querySelectorAll('#race-board li')].map((e) => e.textContent).join(' | ')`))}`;
+  console.log(`     ${result}`);
+  check(/^(Gana tu dron|Gana la casa|Empate)\./.test(result), 'race: it says who wins');
+  check(!/aprend|learn/i.test(await js(`document.querySelector('#race').textContent + document.querySelector('#front').textContent`)), 'race: winning is never called learning');
+  await both('end');
+  check(await fits(), 'race: the end fits');
+  await phone();
+  check(await fits(), 'race: the end fits in a phone');
+  await laptop();
+
+  // The same race again gives the same result.
+  await click('#race-again');
+  await until(`document.querySelector('#race-end').hidden`, 10);
+  await ended();
+  check(result.startsWith(`${await text('#race-title')}. ${await text('#race-why')}`), 'race: again, the same race');
+  await click('#race-other');
+  await until(`document.querySelector('#race-end').hidden`, 10);
+  await ended();
+  console.log(`     other circuit: ${await text('#race-title')}. ${await text('#race-why')}`);
+
+  // The link, with a name that would be HTML if anybody let it.
+  await click('#race-invite');
+  const name = '<img src=x onerror=x()>';
+  await js(`(() => { const e = document.querySelector('#race-name'); e.value = ${JSON.stringify(name)}; e.dispatchEvent(new Event('input')); window.copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } }); })()`);
+  await both('share');
+  await phone();
+  check(await fits(), 'race: the form of the link fits in a phone');
+  await laptop();
+  await js(`document.querySelector('#race-form').requestSubmit()`);
+  await until('window.copied', 5);
+  const link = await js('window.copied');
+  check(link.includes('/#race=') && (await text('#race-copy')) === 'Copiado', `race: a link of ${link.length} characters`);
+  const challenge = link.slice(link.indexOf('#'));
+
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+  check(!(await shown('#race')) && (await focused()) === 'race-go', 'race: Escape leaves it');
+  await until(`window.lab.sim.step !== ${before.split(' ')[1]}`, 10);
+  check(true, 'race: and the training goes on');
+
+  // Whoever opens it.
+  await open(challenge);
+  await until(`/ s\\.$|\\d\\.$/.test(document.querySelector('#race-why').textContent)`, 30);
+  await sleep(3000);
+  console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
+  check((await text('#race-title')) === `${name} te reta` && !(await js(`document.querySelectorAll('img').length`)), 'challenge: the name is only text');
+  check((await mains()) === 'race-train', 'challenge: a single main button');
+  check(await fits(), 'challenge: it fits');
+  await both('challenge');
+  await phone();
+  check(await fits(), 'challenge: it fits in a phone');
+  await size(844, 390, true);
+  await sleep(600);
+  await shot('challenge-844x390');
+  check(await fits(), 'challenge: and lying down');
+  await laptop();
+  await click('#race-train');
+  await sleep(500);
+  check(!(await shown('#race')) && (await text('#race-note')).startsWith(`${name} te espera.`), `challenge: then one trains, and the rival waits. ${await text('#race-note')}`);
+  await until(`!document.querySelector('#race-go').hidden`, 300);
+  await click('#race-go');
+  await halfway();
+  check(await js(`[...document.querySelectorAll('#race-board .name')].at(-1).textContent === ${JSON.stringify(name)}`), 'challenge: the race is against that drone');
+  await ended();
+  console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
+  await js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+
+  // Links that cannot be opened.
+  const bad = { broken: [challenge.slice(0, -40), /roto/], version: [challenge.replace(/=dg1\./, '=dg9.'), /otra versión/], nothing: ['#race=', /roto/], html: ['#race=%3Cimg%20src=x%20onerror=x()%3E', /roto/] };
+  for (const [kind, [place, expected]] of Object.entries(bad)) {
+    await open(place);
+    await sleep(1200);
+    check((await shown('#front-notice')) && expected.test(await text('#front-notice')) && !(await shown('#race')) && (await mains()) === 'ride', `link (${kind}): ${await text('#front-notice')}`);
+    if (kind !== 'broken') continue;
+    await both('broken');
+    await until(`/cámara rápida|generación [1-9]/i.test(document.querySelector('#front').textContent)`, 60);
+    check(true, 'link (broken): the page goes on');
+  }
+
+  // With reduced motion the drone of the challenge waits at one moment of the lap.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open(challenge);
+  await until(`/ s\\.$|\\d\\.$/.test(document.querySelector('#race-why').textContent)`, 30);
+  await sleep(500);
+  await shot('challenge-calm');
+  const sky = { x: 620, y: 80, width: 780, height: 700, scale: 1 };
+  const picture = async () => Buffer.from((await send('Page.captureScreenshot', { format: 'png', clip: sky })).data, 'base64');
+  const one = await picture();
+  await sleep(700);
+  check((await contrast(one, await picture())) === 0, 'challenge: with reduced motion nothing moves');
+  await send('Emulation.setEmulatedMedia', { features: [] });
+}
+
 async function page() {
   for (const env of CHALLENGES) {
     await choose(env);
@@ -826,7 +981,7 @@ try {
     await front();
     await open();
   }
-  await (part === 'page' ? page() : challenge(part));
+  await (part === 'page' ? page() : part === 'race' ? race() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
   console.log(error.stack, errors.join('\n'));

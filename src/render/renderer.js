@@ -142,7 +142,7 @@ export class Renderer {
    * @param camera {x, y, scale, picked, follow}, with `scale` in pixels of this canvas per world unit.
    * In 3D scenes, the one described in space.js, with `scale` in pixels of this canvas per CSS pixel, `turn` for how far
    * from right behind who it follows, `target` for what it looks at if that is not the middle of the scene, `marked` to draw a
-   * circle around the chosen one, and `glide` false to never glide.
+   * circle around the chosen one, `rival` if the others race against it, and `glide` false to never glide.
    */
   draw(context, camera) {
     const { width, height } = context.canvas;
@@ -162,7 +162,7 @@ export class Renderer {
       this.aimed = now;
       floats.set(centre, 2);
       floats.set([camera.yaw, camera.pitch, dist, focal, camera.turn, passed], 8);
-      whole.set([gap ?? 0, +camera.marked], 14);
+      whole.set([gap ?? 0, camera.rival ? 2 : +camera.marked], 14);
       floats.set(camera.target ?? this.scene.target, 16);
     }
     this.device.queue.writeBuffer(this.view, 0, data);
