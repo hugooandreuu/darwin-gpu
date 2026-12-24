@@ -4,7 +4,7 @@
   "private": true,
   "description": "Train your own tiny neural networks by evolution, on your GPU, in the browser.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "scripts": {
     "start": "node scripts/serve.mjs",
     "test": "node --test test/*.test.js",
