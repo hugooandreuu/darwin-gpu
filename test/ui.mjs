@@ -1,4 +1,4 @@
-// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page]
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race|link]
 // Without a part it runs all of them at once, each in its own Chrome.
 // Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
@@ -7,9 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
+import { offsets } from '../src/engine/net.js';
+import { HOUSE } from '../src/ui/house.js';
+import { readLink, writeLink } from '../src/ui/link.js';
 
 const CHALLENGES = ['creatures', 'lander', 'drone'];
-const PARTS = [...CHALLENGES, 'page'];
+const PARTS = [...CHALLENGES, 'page', 'race', 'link'];
 const part = process.argv[2];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
@@ -22,7 +25,7 @@ if (!part) {
 }
 if (!PARTS.includes(part)) throw new Error(`Unknown part: ${part}. Choose one of ${PARTS.join(', ')}`);
 
-const OUT = fileURLToPath(new URL(`./gpu/out/${part}/`, import.meta.url));
+const OUT = fileURLToPath(new URL(`./gpu/out/${part === 'link' ? 'race' : part}/`, import.meta.url));
 fs.mkdirSync(OUT, { recursive: true });
 const chrome = [
   process.env.CHROME,
@@ -123,6 +126,7 @@ const loadFile = async (file) => {
   await send('DOM.setFileInputFiles', { nodeId, files: [file] });
   await until(`document.querySelector('#file-message').textContent`);
 };
+const focused = () => js(`document.activeElement.id`);
 const mouse = (type, x, y) => send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1 });
 
 const choose = async (env) => {
@@ -235,7 +239,6 @@ async function front() {
   const press = async (name, code) => {
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: name, code: name, text: type === 'keyDown' && name === 'Enter' ? '\r' : undefined, windowsVirtualKeyCode: code });
   };
-  const focused = () => js(`document.activeElement.id`);
   const visible = (s) => js(`[...document.querySelectorAll(${JSON.stringify(s)})].filter((e) => e.checkVisibility()).map((e) => e.id || e.textContent)`);
   /** Shows the page at seconds 1, 5 and 15 from asking for it, and returns the story of each one. */
   const watch = async (name) => {
@@ -259,7 +262,7 @@ async function front() {
     const canvas = document.querySelector('#view').getBoundingClientRect();
     const words = document.createRange();
     words.selectNodeContents(document.querySelector('#front-title'));
-    const texts = [words, ...document.querySelectorAll('#story > *, #front-actions > *, #strip-key')].flatMap((e) => [...e.getClientRects()]);
+    const texts = [words, ...document.querySelectorAll('#story > *, #front-actions > *, #strip-key, #to-lab')].flatMap((e) => [...e.getClientRects()]);
     const view = orbit(stage.view(canvas.width, canvas.height, 1, stage.rooms()), canvas.width, canvas.height);
     const wrong = [];
     for (let a = 0; a < 48; a++) for (const [r, y] of [[12.35, 5.4], [12.35, 1.8], [11.3, 6.5], [11.3, 0.7]]) {
@@ -281,21 +284,24 @@ async function front() {
   check((await js('innerWidth')) === 1440 && share >= 0.5, `front: and it takes at least half of the width (${(share * 100).toFixed(1)} %)`);
   console.log(told.map((said) => `     ${said}`).join('\n'));
   check(/^Generación 0, .*azar/.test(told[0]) && /drone/.test(await js(`document.querySelector('#challenges [aria-pressed=true]').dataset.value`)), 'front: it opens with the drones, made at random');
-  await until(`/generación 0 eran/.test(document.querySelector('#front-what').textContent)`);
-  const [now, , before] = (await text('#front-what')).match(/\d+(\.\d{3})*(?=[ .])/g).map((v) => +v.replace('.', ''));
+  // Not at the start of a generation: there is nothing to compare yet.
+  await until(`/han cruzado.*generación 0 eran/.test(document.querySelector('#front-what').textContent)`);
+  const story0 = await text('#front-what');
+  const [now, before] = [/^(\S+) de /, /eran ([\d.]*\d)/].map((said) => story0.match(said)?.[1]).map((v) => (v === 'Uno' ? 1 : +v?.replace('.', '')));
   check((await generation()) >= 5 && now > 0, `front: nobody pressed anything and it has advanced. ${await story()}`);
-  check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before})`);
+  check(now > before, `front: at the same age, more drones have crossed a ring than at the start (${now} and ${before}). ${story0}`);
   check((await js(`document.querySelectorAll('#front .main').length`)) === 1, 'front: a single main button');
   check(!/aprend|learn/i.test(await js(`document.querySelector('#front').textContent`)), 'front: without the exam, nobody says that they have learned');
 
   // The keyboard goes through what is on the front page and nothing else.
   await js(`document.activeElement.blur()`);
   const stops = [];
-  for (let k = 0; k < 6; k++) {
+  const offer = await shown('#race-go'); // by now there is one that can race, unless the graphics card is slow
+  for (let k = 0; k < (offer ? 7 : 6); k++) {
     await press('Tab', 9);
     stops.push(await focused());
   }
-  check(stops.join() === 'source,language,ride,front-play,to-lab,view', `front: the keyboard finds only what is there (${stops})`);
+  check(stops.join() === `source,language,${offer ? 'race-go,' : ''}ride,front-play,to-lab,view`, `front: the keyboard finds only what is there (${stops})`);
   check((await visible('#experiment, #mind, #tools, #challenges, #result, #play')).length === 0, 'front: the panels of the laboratory are away');
   const { nodes } = await send('Accessibility.getFullAXTree');
   const controls = nodes.filter((n) => !n.ignored && ['button', 'link', 'image', 'img', 'application', 'heading'].includes(n.role?.value));
@@ -406,6 +412,268 @@ async function front() {
   }
   const shares = [(await compare(seen[0].picture, seen[1].picture)).share, (await compare(seen[1].picture, seen[2].picture)).share];
   check(new Set(seen.map((s) => s.when)).size === 3 && seen.every((s) => s.when.endsWith('cámara rápida')) && shares.every((v) => v > 0.02), `front: the time-lapse moves (${shares.map((v) => Math.round(v * 100)).join(' and ')} % of the picture changes)`);
+}
+
+// ── The race ──
+const phone = () => size(390, 844, true);
+const laptop = () => size(1440, 900);
+const both = async (name) => {
+  await phone();
+  await sleep(400);
+  await shot(`${name}-390x844`);
+  await laptop();
+  await sleep(400);
+  await shot(`${name}-1440x900`);
+};
+const shown = (s) => js(`!!document.querySelector(${JSON.stringify(s)})?.checkVisibility()`);
+const mains = () => js(`[...document.querySelectorAll('#front .main, #race .main')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.id).join()`);
+const fits = () => js(`document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('#race *')].filter((e) => e.checkVisibility() && !e.closest('.tag, .unseen')).every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; })`);
+const ended = () => until(`document.querySelector('#race').checkVisibility() && document.querySelector('#race-end').checkVisibility() && !document.querySelector('#race-top').hidden`, 90);
+const halfway = () => until(`document.querySelectorAll('#race .pips .on').length >= 8`, 60);
+const escape = () => js(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+const offered = () => until(`!document.querySelector('#race-go').hidden`, 90);
+
+/** What the title has to say, from what the board shows of each one. Rows: yours and the one of the house. */
+const expected = async () => {
+  const [a, b] = await js(`[...document.querySelectorAll('#race-board li')].map((e) => { const said = e.querySelector('.state').textContent; return { time: / s$/.test(said) ? parseFloat(said.replace(',', '.')) : Infinity, out: e.classList.contains('out'), rings: e.querySelectorAll('.pips .on').length }; })`).then((rows) => rows.map((r) => ({ ...r, time: r.time ?? Infinity })));
+  const gap = a.time !== b.time ? b.time - a.time : a.out !== b.out ? b.out - a.out : a.time < Infinity ? 0 : a.rings - b.rings;
+  return gap > 0 ? 'Gana tu dron' : gap < 0 ? 'Gana la casa' : 'Empate';
+};
+
+/** The race against the house drone, from the front page to the link that it gives. */
+async function race() {
+  /** What the training is at: its generation, its step and every weight of its brains. */
+  const training = () => js(`(async () => {
+    const lab = window.lab;
+    const sim = lab.sim;
+    const bytes = new Uint8Array(await sim.read(sim.weights, 0, sim.weights.size));
+    const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].join();
+    return [lab.generation, sim.step, lab.epoch, hash].join(' ');
+  })()`);
+  const catchLab = () => js(`(async () => {
+    const { Lab } = await import('/src/engine/lab.js');
+    const tick = Lab.prototype.tick;
+    window.lab = await new Promise((ok) => (Lab.prototype.tick = function (...a) { ok(this); return tick.apply(this, a); }));
+    Lab.prototype.tick = tick;
+  })()`);
+  /** The longest frame and the median one in some seconds, in ms. */
+  const pace = (seconds) => js(`new Promise((ok) => { const gaps = []; let last = performance.now(); const end = last + ${seconds * 1000}; requestAnimationFrame(function next(now) { gaps.push(now - last); last = now; if (now < end) return requestAnimationFrame(next); gaps.sort((a, b) => a - b); ok([gaps[gaps.length >> 1], gaps[Math.floor(gaps.length * .99)], gaps.at(-1)].map(Math.round).join(' / ')); }); })`);
+  await open('');
+  await sleep(1500);
+  check(!(await shown('#race-go')) && /48 de 64/.test(await text('#race-note')) && (await mains()) === 'ride', `race: at first it says what is missing. ${await text('#race-note')}`);
+  await catchLab();
+  const t0 = Date.now();
+  await offered();
+  console.log(`     offered after ${((Date.now() - t0) / 1000).toFixed(0)} s, at ${await text('#front-when')}`);
+  console.log(`     ${await text('#race-note')}`);
+  check((await mains()) === 'race-go' && (await shown('#ride')), 'race: when it is offered it is the main thing, and riding a drone is still there');
+  console.log(`     frames while training, ms (median / 99 % / longest): ${await pace(10)}`);
+  await both('ready');
+  await size(844, 390, true);
+  await sleep(600);
+  await shot('ready-844x390');
+  const inside = () => js(`document.documentElement.scrollWidth <= innerWidth && ['#front-title', '#front-what', '#race-note', '#race-go', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth; })`);
+  check(await inside(), 'race: the front page that offers it fits in a phone lying down');
+  await phone();
+  await sleep(300);
+  check(await inside(), 'race: and standing');
+  await size(320, 640, true);
+  await sleep(600);
+  await shot('ready-320x640');
+  const apart = () => js(`(() => { const [a, b] = ['#front-play', '#to-lab'].map((s) => document.querySelector(s).getBoundingClientRect()); return a.right < b.left || a.bottom <= b.top; })()`);
+  check((await inside()) && (await apart()), 'race: and in a small one');
+  await laptop();
+
+  // The training waits.
+  await click('#race-go');
+  await until(`!document.querySelector('#race-count').hidden`, 30);
+  const before = await training();
+  await shot('countdown');
+  check(await js(`document.activeElement.id === 'race-leave' && document.querySelector('#stage').inert`), 'race: the keyboard goes to the race');
+  await halfway();
+  await shot('race-1440x900');
+  await phone();
+  await sleep(1200);
+  check(await fits(), 'race: it fits in a phone');
+  await shot('race-390x844');
+  await laptop();
+  await ended();
+  await sleep(600);
+  check((await training()) === before, `race: the training is the same after it (${before.split(' ').slice(0, 3)})`);
+  check((await mains()).split(',').length === 1, `race: a single main button at the end (${await mains()})`);
+  const result = `${await text('#race-title')}. ${await text('#race-why')} | ${(await js(`[...document.querySelectorAll('#race-board li')].map((e) => e.textContent).join(' | ')`))}`;
+  console.log(`     ${result}`);
+  check(result.startsWith(await expected()), `race: whoever wins is who the board says (${await expected()})`);
+  check(!/aprend|learn/i.test(await js(`document.querySelector('#race').textContent + document.querySelector('#front').textContent`)), 'race: winning is never called learning');
+  await both('end');
+  check(await fits(), 'race: the end fits');
+  await phone();
+  check(await fits(), 'race: the end fits in a phone');
+  await laptop();
+
+  // The same race again gives the same result.
+  await click('#race-again');
+  await until(`document.querySelector('#race-end').hidden`, 10);
+  await ended();
+  check(result.startsWith(`${await text('#race-title')}. ${await text('#race-why')}`), 'race: again, the same race');
+  await click('#race-other');
+  await until(`document.querySelector('#race-end').hidden`, 10);
+  await ended();
+  check((await text('#race-title')) === (await expected()), `race: and on another circuit (${await expected()})`);
+  console.log(`     other circuit: ${await text('#race-title')}. ${await text('#race-why')}`);
+
+  // The link, with a name that would be HTML if anybody let it.
+  await click('#race-invite');
+  const name = '<img src=x onerror=x()>';
+  await js(`(() => { const e = document.querySelector('#race-name'); e.value = ${JSON.stringify(name)}; e.dispatchEvent(new Event('input')); window.copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } }); })()`);
+  await both('share');
+  await phone();
+  check(await fits(), 'race: the form of the link fits in a phone');
+  await laptop();
+  await js(`document.querySelector('#race-form').requestSubmit()`);
+  await until('window.copied', 5);
+  const link = await js('window.copied');
+  const { name: read, seed } = readLink(link.slice(link.indexOf('=') + 1));
+  check(read === name && Number.isInteger(seed) && link.includes('/#race=') && (await text('#race-copy')) === 'Enlace copiado' && (await mains()) === 'race-copy', `race: a link of ${link.length} characters`);
+  await escape();
+  check(!(await shown('#race')) && (await focused()) === 'race-go', 'race: Escape leaves it');
+  await until(`window.lab.sim.step !== ${before.split(' ')[1]}`, 10);
+  check(true, 'race: and the training goes on');
+
+  // Whoever leaves before it starts does not leave it flying, and nothing of it stays in the graphics card.
+  await sleep(1000);
+  await js(`(() => {
+    const kept = (window.kept = { textures: new Set(), tracks: new Set(), steps: 0 });
+    const follow = (name, set, wanted) => {
+      const create = GPUDevice.prototype[name];
+      GPUDevice.prototype[name] = function (what) {
+        const made = create.call(this, what);
+        if (!wanted(what)) return made;
+        set.add(made);
+        const destroy = made.destroy;
+        made.destroy = () => (set.delete(made), destroy.call(made));
+        return made;
+      };
+    };
+    follow('createTexture', kept.textures, () => true);
+    follow('createBuffer', kept.tracks, ({ size }) => size % 1621 === 0);
+    const copy = GPUCommandEncoder.prototype.copyBufferToBuffer;
+    GPUCommandEncoder.prototype.copyBufferToBuffer = function (...a) {
+      // The flight takes less than a key pressed from here: Escape comes from inside, as soon as the first step is kept.
+      if (kept.tracks.has(a[2]) && !kept.steps++) queueMicrotask(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+      return copy.apply(this, a);
+    };
+  })()`);
+  await click('#race-go');
+  await until('window.kept.steps > 0', 10);
+  await sleep(2500);
+  const left = await js('[window.kept.steps, window.kept.tracks.size, window.kept.textures.size]');
+  check(!(await shown('#race')) && left[0] < 1621 && !left[1] && !left[2], `race: leaving stops the flight (${left[0]} of 1621 steps)`);
+  await click('#race-go');
+  await until(`window.kept.textures.size > 0`, 30);
+  await escape();
+  await sleep(500);
+  const after = await js('[window.kept.tracks.size, window.kept.textures.size]');
+  check(!after[0] && !after[1], `race: and frees what it had drawn (${after})`);
+}
+
+/** What sees whoever opens a challenge, with a good link and with others that are not. */
+async function link() {
+  const { brain } = readLink(HOUSE);
+  const [name, tags] = ['Marta', '<img src=x onerror=x()>'];
+  const challenge = `#race=${writeLink(brain, { seed: 7, name })}`;
+  const flown = () => until(`/ s\\.$|\\d\\.$/.test(document.querySelector('#race-why').textContent)`, 30);
+  await open(`#race=${writeLink(brain, { seed: 7, name: tags })}`);
+  await flown();
+  await shot('challenge-tags');
+  check((await text('#race-title')) === `${tags} te reta` && (await js(`[...document.images].every((e) => e.closest('#problem'))`)), 'challenge: a name with HTML is only text');
+  await open(challenge);
+  await flown();
+  await sleep(3000);
+  console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
+  check((await text('#race-title')) === `${name} te reta`, 'challenge: first, who it is from');
+  check((await mains()) === 'race-train', 'challenge: a single main button');
+  check(await fits(), 'challenge: it fits');
+  await both('challenge');
+  await phone();
+  check(await fits(), 'challenge: it fits in a phone');
+  await size(844, 390, true);
+  await sleep(600);
+  await shot('challenge-844x390');
+  check(await fits(), 'challenge: and lying down');
+  await laptop();
+  await click('#race-train');
+  await sleep(500);
+  check(!(await shown('#race')) && (await text('#race-note')).startsWith(`${name} te espera.`), `challenge: then one trains, and the rival waits. ${await text('#race-note')}`);
+  await offered();
+  await click('#race-go');
+  await halfway();
+  check(await js(`[...document.querySelectorAll('#race-board .name')].at(-1).textContent === ${JSON.stringify(name)}`), 'challenge: the race is against that drone');
+  await ended();
+  console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
+  await escape();
+  // With the training paused nothing else changes, and even so what is said out loud lets go of the rival.
+  await click('#front-play');
+  const said = await text('#front-status');
+  await js(`location.hash = ''`);
+  await sleep(300);
+  check(said.includes(name) && !(await text('#front-status')).includes(name), `challenge: without it, the rival is not said out loud either. ${await text('#front-status')}`);
+
+  // Links that cannot be opened.
+  const bad = { broken: [challenge.slice(0, -40), /roto/], version: [challenge.replace(/=dg1\./, '=dg9.'), /otra versión/], nothing: ['#race=', /roto/], html: ['#race=%3Cimg%20src=x%20onerror=x()%3E', /roto/] };
+  for (const [kind, [place, expected]] of Object.entries(bad)) {
+    await open(place);
+    await sleep(1200);
+    check((await shown('#front-notice')) && expected.test(await text('#front-notice')) && !(await shown('#race')) && (await mains()) === 'ride', `link (${kind}): ${await text('#front-notice')}`);
+    if (kind !== 'broken') continue;
+    await both('broken');
+    await until(`/cámara rápida|generación [1-9]/i.test(document.querySelector('#front').textContent)`, 60);
+    check(true, 'link (broken): the page goes on');
+  }
+
+  // With reduced motion the drone of the challenge waits at one moment of the lap.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open(challenge);
+  await flown();
+  await sleep(500);
+  await shot('challenge-calm');
+  const sky = { x: 620, y: 80, width: 780, height: 700, scale: 1 };
+  const picture = async () => Buffer.from((await send('Page.captureScreenshot', { format: 'png', clip: sky })).data, 'base64');
+  const one = await picture();
+  await sleep(700);
+  check((await contrast(one, await picture())) === 0, 'challenge: with reduced motion nothing moves');
+  // One that falls at once waits just before it crashes, still in sight.
+  const falls = { ...brain, weights: brain.weights.map((_, k) => (k === offsets(brain.shape).outBias ? -3 : 0)) };
+  await open(`#race=${writeLink(falls, { seed: 7, name })}`);
+  await flown();
+  await sleep(500);
+  check(/estrella/.test(await text('#race-why')) && (await shown('#race .tag.rival')), `challenge: with reduced motion, whoever crashes soon is seen too. ${await text('#race-why')}`);
+  await shot('challenge-calm-falls');
+  await send('Emulation.setEmulatedMedia', { features: [] });
+
+  // A challenge ends when the address changes to one that cannot be read, or to none.
+  for (const [place, why] of [['#race=roto', 'a broken link'], ['', 'an address without it'], ['#laboratoryx', 'an address that is not the laboratory']]) {
+    await open(challenge);
+    await flown();
+    await js(`location.hash = ${JSON.stringify(place)}`);
+    await sleep(300);
+    check(!(await shown('#race')) && !(await text('#race-note')).includes(name) && (await shown('#front-notice')) === place.startsWith('#race='), `challenge: ${why} takes the rival away. ${await text('#race-note')}`);
+  }
+
+  // Pasted in the page that is already open, in another language, and in a browser that cannot fly it.
+  await open('');
+  await js(`location.hash = ${JSON.stringify(challenge)}`);
+  await flown();
+  await click('#language');
+  check((await text('#race-title')) === `${name} challenges you` && (await text('#race-train')) === 'Train yours', 'challenge: also with the page open, and in English');
+  await click('#language');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    Object.defineProperty(navigator, 'gpu', { value: undefined });
+    for (const name of Object.getOwnPropertyNames(window)) if (name.startsWith('GPU')) delete window[name];` });
+  await send('Page.navigate', { url: `${url}?none${challenge}` });
+  await until(`!document.querySelector('#problem').hidden`);
+  await sleep(300);
+  check(!(await shown('#race')) && (await js('location.hash')) === challenge, `challenge: without WebGPU, the page says so and keeps the link. ${await text('#problem-title')}`);
 }
 
 /** What does not belong to a challenge: switching, starting over, painting, keyboard, languages and failures. */
@@ -622,7 +890,7 @@ async function page() {
   await click('#challenges [data-value=lander]');
   await click('#save-json');
   await until(`document.querySelector('#file-message').textContent.includes('lander')`);
-  await sleep(300);
+  while (!fs.existsSync(kept)) await sleep(50); // its name again: the one before was cleared
   await js(`(() => {
     window.read = Blob.prototype.text;
     Blob.prototype.text = function () { Blob.prototype.text = window.read; return new Promise((ok) => (window.release = () => ok(window.read.call(this)))); };
@@ -634,7 +902,7 @@ async function page() {
   await loadFile(kept);
   await js('window.release()');
   await sleep(1500);
-  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it');
+  check((await js(`document.querySelector('#challenges [data-value=lander]').getAttribute('aria-pressed')`)) === 'true' && (await text('#file-message')).startsWith('Cargado'), 'a file that takes long to read does not replace the one chosen after it: ' + (await text('#file-message')));
 
   // Nor when it was read in time but an exam delays its laboratory: the last file is broken, and that is what stays.
   const inQueue = await js(`(async () => {
@@ -826,7 +1094,7 @@ try {
     await front();
     await open();
   }
-  await (part === 'page' ? page() : challenge(part));
+  await (part === 'page' ? page() : part === 'race' ? race() : part === 'link' ? link() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
   console.log(error.stack, errors.join('\n'));

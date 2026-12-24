@@ -102,6 +102,9 @@ const NEXT=vec3f(0.20,0.85,0.62); const DUSK=vec2f(-0.644,-0.765);
 const NOWHERE=vec4f(0.0,0.0,-1.0,1.0); const FIELD=20.0; // half the side of the floor that is lit
 ${spaceWGSL}
 fn next_ring()->u32{return state[view.picked].ring%RINGS;}
+/// In a race, whoever flies against the chosen one: as large as it, and blue instead of orange.
+fn versus(i:u32)->bool{return view.marked==2u&&i!=view.picked;}
+fn tinted(i:u32,light:vec3f)->vec3f{return select(light,vec3f(0.30,0.72,1.30)*dot(light,vec3f(0.8)),versus(i));}
 /// How much is seen of somebody other than the one being followed. Of the rest only a few stay, as company:
 /// none between the camera and the chosen one, nor right next to it.
 fn seen_of(i:u32)->f32{
@@ -113,7 +116,7 @@ fn seen_of(i:u32)->f32{
 /// On the front page, at once: it would be left across the text. There, while the camera is still next to where they are
 /// born, only the first one is lit: the others would be under the title.
 fn passed(k:u32)->f32{
-  let opening=select(1.0-smoothstep(0.3,2.5,distance(view.middle,vec3f(${TARGET}))),1.0,k==next_ring());
+  let opening=select(1.0-smoothstep(0.3,2.5,distance(view.middle,vec3f(${TARGET}))),1.0,k==next_ring()||view.marked==2u);
   let gone=select(vec2f(0.86,1.0),vec2f(0.55,0.95),view.marked==1u);
   return opening*mix(1.0,smoothstep(gone.x,gone.y,depth_of(ring_at(state[view.picked].course,k))/cam.dist),view.follow);
 }
@@ -165,7 +168,7 @@ fn bit(i:u32,base:u32,points:u32,every:u32,k:u32)->Bit{
   let much=seen_of(i)*select(1.0,1.0-view.follow,j>=n);
   if(b.p.w<0.0||i==view.picked||much<0.01){return Glow(project(b.p.xyz),vec2f(0.0),vec3f(0.0));}
   let m=mirrored(b.p.xyz,j>=n); let flip=vec3f(1.0,select(1.0,-1.0,j>=n),1.0);
-  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,0.035,heat(b.p.w)*(0.12*m.w*b.left*b.left*much));
+  return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,0.035*select(1.0,2.0,versus(i)),tinted(i,heat(b.p.w))*(0.12*select(1.0,6.0,versus(i))*m.w*b.left*b.left*much));
 }
 @vertex fn comet(@builtin(vertex_index) v:u32,@builtin(instance_index) j:u32)->Glow{
   let b=bit(view.picked,arrayLength(&state)*${TRAIL.points}u,${COMET.points}u,${COMET.every}u,v/2u);
@@ -179,7 +182,7 @@ fn bit(i:u32,base:u32,points:u32,every:u32,k:u32)->Bit{
 @vertex fn lamp(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Glow{
   let m=marks[i]; let w=f32(min(m.ring,30u))+0.95*exp(-f32(min(view.step-m.crossed,999u))/11.0);
   let much=select(seen_of(i),1.0+2.5*view.follow,i==view.picked); if(much<0.01){return DARK;}
-  return spot(state[i].pos,square(v)*2.0-1.0,0.10,heat(w)*0.30*much);
+  return spot(state[i].pos,square(v)*2.0-1.0,0.10,tinted(i,heat(w))*0.30*much);
 }
 /// A crash: a flash and five sparks that fall.
 @vertex fn spark(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Glow{
@@ -288,13 +291,14 @@ fn build(i:u32,v:u32,size:f32,colour:vec3f,close:f32)->Paint{
 @vertex fn crowd(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Paint{
   let depth=depth_of(state[i].pos); var size=max(${CROWD[0]},${CROWD[1]}*view.scale*depth/view.focal);
   size*=seen_of(i);
+  if(versus(i)){return build(i,v,max(${CHOSEN[0]},${CHOSEN[1]}.0*view.scale*depth/view.focal),vec3f(0.34,0.78,1.40),1.0);}
   // Seen from inside the swarm, the others step back so that the chosen one stands out.
   let colour=mix(vec3f(1.0,0.42,0.10),vec3f(1.0,0.70,0.36),state[i].hue)*mix(1.0,0.42,view.follow);
   return build(i,v,size,colour,step(0.5,view.follow));
 }
 @vertex fn chosen(@builtin(vertex_index) v:u32)->Paint{
   let depth=depth_of(state[view.picked].pos);
-  var one=build(view.picked,v,max(${CHOSEN[0]}*mix(1.0,1.2,view.follow),${CHOSEN[1]}.0*view.scale*depth/view.focal),vec3f(1.35,1.27,1.15),1.0);
+  var one=build(view.picked,v,max(${CHOSEN[0]}*mix(1.0,1.2,view.follow),${CHOSEN[1]}.0*view.scale*depth/view.focal),select(vec3f(1.35,1.27,1.15),vec3f(1.45,0.52,0.10),view.marked==2u),1.0);
   one.at.z*=mix(1.0,2.6,view.follow);
   return one;
 }
@@ -308,6 +312,6 @@ struct Halo { @builtin(position) at:vec4f, @location(0) px:vec2f, @location(1) r
 }
 @fragment fn halo(h:Halo)->@location(0) vec4f{
   let on=1.0-smoothstep(0.6,1.8,abs(length(h.px)-h.radius));
-  return vec4f(1.0,0.96,0.88,on*0.75*f32(view.marked)*(1.0-view.follow));
+  return vec4f(1.0,0.96,0.88,on*0.75*f32(view.marked==1u)*(1.0-view.follow));
 }`,
 };

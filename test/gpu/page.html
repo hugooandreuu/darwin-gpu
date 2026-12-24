@@ -113,6 +113,24 @@ try {
         while (twin.generation < 5) await twin.tick(1e9);
         check(JSON.stringify(twin.history) === JSON.stringify(lab.history.slice(0, 5)), `${env.id}, seed ${seed}: not repeatable`);
         twin.destroy();
+
+        // Keeping every step on the way gives the same as stopping at each one, also when it takes more than one batch.
+        const steps = 150;
+        const { sim } = lab;
+        const { state } = sim.buffers;
+        const track = device.createBuffer({ size: state.size * (steps + 1), usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+        sim.reset({ seed });
+        sim.run(steps, track, 1);
+        const kept = new Uint32Array(await sim.read(track));
+        sim.reset({ seed });
+        let same = kept.subarray(0, state.size / 4).every((v) => !v);
+        for (let step = 1; step <= steps; step++) {
+          sim.run(1);
+          const now = new Uint32Array(await sim.read(state));
+          same &&= now.every((v, i) => v === kept[(step * state.size) / 4 + i]);
+        }
+        check(same, `${env.id}, seed ${seed}: the steps kept on the way are not the ones that it takes`);
+        track.destroy();
       }
 
       // Same brain everywhere, same start: a new generation must not favour any slot.

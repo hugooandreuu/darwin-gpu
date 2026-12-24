@@ -3,23 +3,24 @@
 import { $ } from './dom.js';
 import { count, local, t } from './i18n.js';
 
-const SECOND = 60; // steps
+export const SECOND = 50; // steps: each one moves the drones 0.02 s
 const FIRST_LOOK = 4 * SECOND; // of generation 0, where all they do is crash; of the others, until they change circuit
 const STILL = 3 * SECOND; // with reduced motion, the picture that waits shows them this far into generation 0
-const SPREAD = 0.75 * SECOND; // they all set off from one point: the first picture waits until they are seen to be many
+const SPREAD = 0.8 * SECOND; // they all set off from one point: the first picture waits until they are seen to be many
 const FIRST_RIDE = 10 * SECOND; // aboard in generation 0; in the others, until it ends
 const LAPSE = 30; // generations in each time-lapse
 const LAPSE_LIMIT = 12000; // ms: on a slow graphics card it covers fewer generations, but never takes longer
 const MOMENT = 7 * SECOND; // the time-lapse shows this moment of every generation, so what changes is how far they get
 const NEWS = 3 * SECOND; // how long a crash is told
+const TELLING = 2 * SECOND; // before this, hardly anybody has had time to reach a ring, and there is nothing to compare
 const SLOTS = 60; // generations that fit in the strip before it starts to shrink
 const EDGE = 10; // px that the scene leaves around it
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Front {
-  /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused */
-  constructor({ current, playing, play, run }) {
-    Object.assign(this, { current, playing, run, on: false, target: null, rooms: null });
+  /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused; @param race the one of race.js */
+  constructor({ current, playing, play, run, race }) {
+    Object.assign(this, { current, playing, run, race, on: false, target: null, rooms: null });
     this.firsts = new WeakMap(); // laboratory → {epoch, counts}: how many had crossed a ring at each second of its generation 0
     $('ride').onclick = () => (this.playing() ? this.#ride() : play());
     new ResizeObserver(() => this.on && this.current() && (this.#measure(), this.#strip())).observe($('strip'));
@@ -108,6 +109,13 @@ export class Front {
       return;
     }
     const { camera, lab, loaded } = this.current();
+    const { ready, note, notice, rival } = this.race;
+    $('front-notice').hidden = !notice;
+    $('front-notice').textContent = notice ? t(notice) : '';
+    $('race-note').textContent = note;
+    $('race-go').hidden = !ready;
+    $('race-go').className = ready ? 'main' : '';
+    $('ride').className = ready ? 'quiet' : 'main';
     $('front').classList.toggle('aboard', camera.follow);
     const aboard = camera.follow && !this.lapse;
     const values = { g: count(lab.generation), n: count(lab.sim.n) };
@@ -120,10 +128,10 @@ export class Front {
     this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
-    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse}`;
+    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready && [rival.house, rival.name]}`;
     if (turn === this.said) return;
     this.said = turn;
-    $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}`;
+    $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}${ready ? ` ${note}` : ''}`;
   }
 
   #what(aboard, values, loaded, lab) {
@@ -134,7 +142,7 @@ export class Front {
       return this.crash ? `${t(this.crash.jumped ? 'aboardLost' : 'aboardCrashed')} ${has}` : has;
     }
     if (!lab.generation) return t(loaded ? 'whatLoaded' : 'whatFirst', values);
-    if (!this.crossed) return t('whatStart', values);
+    if (!this.crossed || this.age < TELLING) return t('whatStart', values);
     const first = this.#firsts(lab)[this.second];
     const now = t(this.crossed === 1 ? 'whatNowOne' : 'whatNow', { ...values, c: count(this.crossed) });
     return first === undefined ? now : `${now} ${t('whatThen', { c: count(first) })}`;

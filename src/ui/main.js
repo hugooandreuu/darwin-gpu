@@ -9,8 +9,9 @@ import { drawChart } from './chart.js';
 import { $, choice, press } from './dom.js';
 import { showExperiment } from './experiment.js';
 import { FileError, download, readBrain } from './files.js';
-import { Front } from './front.js';
+import { Front, SECOND } from './front.js';
 import { count, language, local, pick, setLanguage, t, translatePage } from './i18n.js';
+import { RACE, Race } from './race.js';
 import { showResult } from './result.js';
 import { Stage } from './stage.js';
 import { Video } from './video.js';
@@ -24,7 +25,7 @@ const LAB = '#laboratory'; // the address of the laboratory; without it, the fro
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const phone = matchMedia('(pointer: coarse)').matches;
 
-let device, stage, video, front;
+let device, stage, video, front, race;
 let session; // the challenge on screen
 const sessions = new Map(); // one per challenge, so changing between them loses nothing
 let speed = 'normal';
@@ -123,7 +124,7 @@ let seenTime = 0;
 async function advance(elapsed) {
   const { lab, env, goal } = session;
   if (!stage.hurry) {
-    owed = Math.min(owed + (elapsed / 1000) * (front.on ? RATES.normal : RATES[speed]), pace);
+    owed = Math.min(owed + (elapsed / 1000) * (front.on ? SECOND : RATES[speed]), pace);
     const steps = front.limit(Math.floor(owed));
     owed -= steps;
     return steps ? lab.tick(steps) : null;
@@ -158,7 +159,9 @@ async function look(now) {
 
 async function frame(now, elapsed) {
   while (jobs.length) await jobs.shift()();
+  if (race.on) return race.frame(elapsed);
   if (!session) return;
+  if (front.on) await race.prepare();
   stage.hurry = playing && (front.on ? front.lapse : session.goal !== null || speed === 'max');
   if (playing) {
     const { step } = session.lab.sim;
@@ -399,13 +402,22 @@ function place() {
       shown = last;
     }
   } else {
+    race.close();
     front.leave();
     if (session) open(sessions.get(shown));
   }
 }
-addEventListener('hashchange', () => {
+/** Shows the challenge that the address brings, if there is one. */
+function receive() {
+  if (!location.hash.startsWith(RACE) || !$('problem').hidden) return false;
+  race.open(location.hash.slice(RACE.length));
+  return race.on;
+}
+addEventListener('hashchange', ({ oldURL }) => {
   place();
   scrollTo(0, 0);
+  if (receive()) return;
+  if (new URL(oldURL).hash.startsWith(RACE) && !location.hash.startsWith(RACE) && location.hash !== LAB) race.forget();
   // Whoever uses the keyboard goes on from the way back.
   $(front.on ? 'to-lab' : 'to-front').focus({ preventScroll: true });
 });
@@ -413,6 +425,7 @@ addEventListener('hashchange', () => {
 // ── Start ───────────────────────────────────────────────────────────────────
 
 function showProblem(kind) {
+  race.close();
   $('lab').hidden = true;
   $('challenges').hidden = true;
   $('problem').hidden = false;
@@ -445,6 +458,7 @@ function showLoading() {
   front.show();
 }
 let redraw = () => {
+  race.show();
   if (!session) return showLoading();
   brainView.build(session.lab);
   seenAt = null;
@@ -496,6 +510,7 @@ async function start() {
 
   stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing), rooms: () => front.rooms });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
+  race.begin(device, stage);
   new ResizeObserver(() => session && showChart()).observe($('chart'));
   build(environments[0]);
   await run();
@@ -504,12 +519,15 @@ addEventListener('unhandledrejection', (e) => {
   e.preventDefault(); // `failed` tells it, and to the person too
   failed(e.reason);
 });
+race = new Race({ current: () => session, play: () => setPlaying(true), changed: () => front.show() });
 front = new Front({
+  race,
   current: () => session,
   playing: () => playing,
   play: () => setPlaying(true),
   run: (steps) => betweenFrames(() => session.lab.tick(steps)).then(showProgress),
 });
 place();
+receive();
 showLoading();
 start().catch(failed);

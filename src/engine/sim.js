@@ -5,8 +5,8 @@ import { shapeFor, simWGSL, stateLayout, sensorLayout, mutateWGSL } from './code
 const SLOT = 256; // uniform offset alignment
 const MAX_BATCH = 128; // steps per submit: keeps slow GPUs responsive
 
-/** What a run is for. Each one has its own starts, and outside training every agent gets a different one. */
-export const PHASE = { train: 0, choose: 1, exam: 2 };
+/** What a run is for. Each one has its own starts: every agent gets a different one to choose and in the exam, and all of them the same one in the others. */
+export const PHASE = { train: 0, choose: 1, exam: 2, duel: 3 };
 
 export class Sim {
   /** @param choice {population, hidden, sensors:[id], actions:[id]} */
@@ -125,15 +125,22 @@ export class Sim {
     this.device.queue.submit([enc.finish()]);
   }
 
-  /** Queues `count` simulation steps. Returns at once: the GPU works on its own. */
-  run(count) {
+  /**
+   * Queues `count` simulation steps. Returns at once: the GPU works on its own.
+   * @param track buffer that keeps the state after each one of them, from the place number `place` on
+   */
+  run(count, track = null, place = 0) {
+    const { state } = this.buffers;
     while (count > 0) {
       const k = Math.min(count, MAX_BATCH);
       this.#params(k);
       const enc = this.device.createCommandEncoder();
-      const pass = enc.beginComputePass();
-      pass.setBindGroup(1, this.worldGroup);
+      let pass = null;
       for (let s = 0; s < k; s++) {
+        if (!pass) {
+          pass = enc.beginComputePass();
+          pass.setBindGroup(1, this.worldGroup);
+        }
         pass.setBindGroup(0, this.groups[this.live], [s * SLOT]);
         for (const w of this.world) {
           pass.setPipeline(w.pipe);
@@ -141,8 +148,12 @@ export class Sim {
         }
         pass.setPipeline(this.pipes.act);
         pass.dispatchWorkgroups(Math.ceil(this.n / 64));
+        if (!track) continue;
+        pass.end();
+        pass = null;
+        enc.copyBufferToBuffer(state, 0, track, place++ * state.size, state.size);
       }
-      pass.end();
+      pass?.end();
       this.device.queue.submit([enc.finish()]);
       this.step += k;
       count -= k;

@@ -79,8 +79,8 @@ alias Obs=array<f32,${NS}>; alias Act=array<f32,${NA}>; alias Rew=array<f32,${NR
 @group(0) @binding(4) var<storage,read_write> info:array<u32>;
 ${env.buffers.map((b, i) => `@group(1) @binding(${i}) var<storage,read_write> ${b.name}:${b.type};`).join('\n')}
 ${env.wgsl}
-// The top two bits are the phase (see PHASE in sim.js), so no start can be repeated between training, choosing and the exam.
-fn start_seed(i:u32,attempt:u32)->u32{return (hash3(p.seed,attempt,select(0u,i+1u,p.phase!=0u))>>2u)|(p.phase<<30u);}
+// The top two bits are the phase (see PHASE in sim.js), so no start can be repeated between them.
+fn start_seed(i:u32,attempt:u32)->u32{return (hash3(p.seed,attempt,select(0u,i+1u,p.phase==1u||p.phase==2u))>>2u)|(p.phase<<30u);}
 fn think(i:u32,obs:Obs)->Act{
   var inp:array<f32,${I}>; ${inputs.join('')}
   let b=i*${W}u; var hid:array<f32,${H}>;
