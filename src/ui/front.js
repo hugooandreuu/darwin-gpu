@@ -109,7 +109,7 @@ export class Front {
       return;
     }
     const { camera, lab, loaded } = this.current();
-    const { ready, note, notice } = this.race;
+    const { ready, note, notice, rival } = this.race;
     $('front-notice').hidden = !notice;
     $('front-notice').textContent = notice ? t(notice) : '';
     $('race-note').textContent = note;
@@ -128,7 +128,7 @@ export class Front {
     this.#measure();
     this.#strip();
     // Out loud, only what changes the story: neither every generation of a time-lapse nor every second.
-    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready && note}`;
+    const turn = `${playing} ${this.lapse || lab.generation} ${aboard && camera.picked} ${document.documentElement.lang} ${this.age >= MOMENT && !this.lapse} ${ready && [rival.house, rival.name]}`;
     if (turn === this.said) return;
     this.said = turn;
     $('front-status').textContent = `${$('front-when').textContent}. ${$('front-what').textContent}${ready ? ` ${note}` : ''}`;
