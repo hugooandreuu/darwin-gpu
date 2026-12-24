@@ -9,11 +9,13 @@ const REACH = 40; // how far from a drone a tap still picks it, in CSS pixels
 const canvas = $('view');
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const wrap = (v, size) => ((v % size) + size) % size;
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+const REST = 8000; // ms without anybody touching the camera until it moves on its own
 
 export class Stage {
   /** @param current () => session; @param onPick (agent) => void; @param onPause () => void */
   constructor({ current, onPick, onPause }) {
-    Object.assign(this, { current, onPick, onPause, tool: LOOK });
+    Object.assign(this, { current, onPick, onPause, tool: LOOK, held: -REST, drawn: 0, step: 0 });
     this.context = canvas.getContext('webgpu');
     new ResizeObserver(() => this.#resize()).observe(canvas);
 
@@ -33,7 +35,10 @@ export class Stage {
 
   /** A camera for a new session. */
   static camera(env, scene) {
-    if (scene.space) return { ...scene.space, picked: 0, follow: false };
+    if (scene.space) {
+      const tall = canvas.clientHeight > canvas.clientWidth * 1.3; // from higher up, the circuit fills more of a tall screen
+      return { ...scene.space, pitch: scene.space.pitch + (tall ? 0.22 : 0), drift: calm.matches ? 0 : 1.2, picked: 0, follow: false };
+    }
     const [x0, y0, x1, y1] = env.bounds;
     return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, scale: canvas.clientWidth < 600 ? 2.4 : 3.2, picked: 0, follow: false };
   }
@@ -41,7 +46,7 @@ export class Stage {
   /** The session's camera for a canvas of this size; `ratio` is how many of its pixels make a CSS pixel. */
   view(width, height, ratio) {
     const { camera, env, renderer } = this.current();
-    if (renderer.scene.space) return { ...camera, scale: ratio, follow: camera.follow && !this.hurry };
+    if (renderer.scene.space) return { ...camera, ...this.#drifted(camera), scale: ratio, follow: camera.follow && !this.hurry };
     const base = { ...camera, scale: camera.scale * ratio, follow: camera.follow && !this.hurry };
     if (renderer.scene.fit) return { ...base, ...renderer.scene.fit(width, height) };
     // Never show more than one copy of a world that wraps around.
@@ -61,13 +66,36 @@ export class Stage {
     canvas.setAttribute('aria-label', t(this.scene.space ? 'canvasSpace' : this.scene.fit ? 'canvasFit' : 'canvas'));
   }
 
+  /** A 3D camera that nobody touches sways around where it was left; `drift` is how far along it is, and 0 is at rest. */
+  #drifted({ yaw, pitch, near, far, drift }) {
+    const [side, rise] = [(1 - Math.cos(drift)) / 2, (1 - Math.cos(drift * 0.62)) / 2];
+    return { yaw: yaw + 0.8 * side, pitch: Math.min(1.5, pitch + 0.12 * rise), near: near * (1 - 0.15 * rise), far: far * (1 - 0.06 * side) };
+  }
+
+  /** Whoever touches the camera takes it from where it is, without a jump. */
+  #hold() {
+    const { camera } = this.current();
+    this.held = performance.now();
+    if (camera.drift) Object.assign(camera, this.#drifted(camera), { drift: 0 });
+  }
+
+  #sway() {
+    const { camera, lab } = this.current();
+    const now = performance.now();
+    const moving = lab.sim.step !== this.step; // paused, the picture is still
+    if (this.scene.space && moving && !calm.matches && !this.drag && now - this.held > REST) camera.drift += Math.min(now - this.drawn, 100) * 0.00014;
+    [this.drawn, this.step] = [now, lab.sim.step];
+  }
+
   draw() {
+    this.#sway();
     this.current().renderer.draw(this.context, this.view(canvas.width, canvas.height, this.ratio));
   }
 
   zoom(factor) {
     const { camera } = this.current();
     if (this.scene.space) {
+      this.#hold();
       if (camera.follow && !this.hurry) camera.near = clamp(camera.near / factor, 2, 40);
       else camera.far = clamp(camera.far / factor, 8, 60);
       return;
@@ -113,6 +141,7 @@ export class Stage {
     if (e.button) return;
     canvas.setPointerCapture(e.pointerId);
     this.drag = { x: e.clientX, y: e.clientY, moved: false };
+    this.#hold();
     if (this.tool !== LOOK) this.#paint(this.#toWorld(e));
   }
 
@@ -136,6 +165,7 @@ export class Stage {
     if (this.scene.fit) return;
     const { camera, env } = this.current();
     if (this.scene.space) {
+      this.#hold();
       camera.yaw += dx * 0.006;
       camera.pitch = clamp(camera.pitch - dy * 0.005, 0.03, 1.5);
       return;
