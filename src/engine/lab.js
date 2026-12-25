@@ -31,6 +31,7 @@ function closest(brain, n, at) {
 
 export class Lab {
   #ancestors = new WeakMap(); // champion → the brain of the first generation it descends from
+  #bests = new WeakMap(); // what a first generation collected → its best brain, which takes up to 32 trials to find
 
   /**
    * @param options overrides of DEFAULTS, plus `sensors` and `actions` (ids) and
@@ -235,7 +236,8 @@ export class Lab {
       const at = (i) => brains.subarray(i * W, (i + 1) * W);
       // An untouched brain keeps its score: where the GPU decides who eats first, a second exam could differ.
       const exam = (i) => (at(i).every((w, k) => w === brain[k]) ? out.champion : run(at(i)));
-      const best = await this.#bestOfFirst(founders, at);
+      const best = this.#bests.get(founders) ?? (await this.#bestOfFirst(founders, at));
+      this.#bests.set(founders, best);
       out.first = await exam(best);
       // With two parents, `roots` only follows one of them, and a child may take after the other.
       const kin = new Set([ancestor, this.env.crossover ? closest(brain, n, at) : ancestor]);
