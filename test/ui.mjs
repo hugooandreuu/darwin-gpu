@@ -1,5 +1,5 @@
 // Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race|link]
-// Without a part it runs all of them at once, each in its own Chrome.
+// Without a part it runs all of them, each in its own Chrome and JOBS at once (3): every one takes some 700 MB.
 // Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
+import { removeProfile } from './gpu/profile.mjs';
 import { offsets } from '../src/engine/net.js';
 import { HOUSE } from '../src/ui/house.js';
 import { readLink, writeLink } from '../src/ui/link.js';
@@ -15,13 +16,18 @@ const CHALLENGES = ['creatures', 'lander', 'drone'];
 const PARTS = [...CHALLENGES, 'page', 'race', 'link'];
 const part = process.argv[2];
 if (!part) {
-  const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
+  const runPart = (name) => new Promise((ok) => {
     const run = spawn(process.execPath, [fileURLToPath(import.meta.url), name]);
     let said = '';
     for (const stream of [run.stdout, run.stderr]) stream.on('data', (d) => (said += d));
     run.on('close', (code) => { console.log(`── ${name}\n${said}`); ok(code); });
-  })));
-  process.exit(codes.some((code) => code !== 0) ? 1 : 0);
+  });
+  const queue = ['page', ...PARTS.filter((name) => name !== 'page')]; // the longest one first, or it would be left alone at the end
+  let failed = false;
+  await Promise.all(Array.from({ length: Math.max(1, Number(process.env.JOBS) || 3) }, async () => {
+    while (queue.length) if ((await runPart(queue.shift())) !== 0) failed = true;
+  }));
+  process.exit(failed ? 1 : 0);
 }
 if (!PARTS.includes(part)) throw new Error(`Unknown part: ${part}. Choose one of ${PARTS.join(', ')}`);
 
@@ -1101,8 +1107,6 @@ try {
   process.exitCode = 1;
   await shot('ui-failure').catch(() => {});
 }
-child.kill();
 server.close();
-await sleep(1000);
-try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
+await removeProfile(child, profile);
 process.exit();

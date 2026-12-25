@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../../scripts/serve.mjs';
+import { removeProfile } from './profile.mjs';
 
 const candidates = [
   process.env.CHROME,
@@ -18,12 +19,9 @@ if (!chrome) throw new Error('Chrome not found: set CHROME to its path');
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'darwin-gpu-'));
 let child;
-const finish = (code) => {
-  child?.kill();
-  setTimeout(() => {
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
-    process.exit(code);
-  }, 1000);
+const finish = async (code) => {
+  await removeProfile(child, profile);
+  process.exit(code);
 };
 const server = await serve(0, (url, body) => {
   if (url !== '/result') return;
