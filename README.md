@@ -21,7 +21,7 @@ A race is one lap of 8 rings between your drone and a rival: at first the house 
 
 ![A race between your drone and the house drone](docs/race.png)
 
-"Challenge a friend" makes a link ending in `#race=dg1.…`. The link itself carries the drone's brain (its network weights and which senses and actions it uses), the circuit and, if you type one, your name. All of it is in the part after `#`, which browsers do not send to the server, so the challenge is not stored anywhere by the page. Anyone who has the link can read it. On another graphics card the times may change a little.
+"Challenge a friend" makes a link ending in `#race=dg1.…` that carries the drone's brain (its network weights and which senses and actions it uses), or, after flying by hand, `#race=lap1.…` with the recorded lap (ring-crossing times and sampled positions). Both also carry the circuit and, if you type one, your name. All of it is in the part after `#`, which browsers do not send to the server, so the challenge is not stored anywhere by the page. Anyone who has the link can read it. On another graphics card the times of a brain may change a little.
 
 ## The laboratory
 
@@ -76,7 +76,7 @@ A good score can be luck, or come from living off the others. So the champion is
 
 ## Add a challenge
 
-Write one file in `src/envs/` with its sensors, actions, rewards and three WGSL functions (`env_init`, `env_sense` and `env_step`), add it to `src/envs/index.js`, give it a drawing in `src/render/` listed in `scenes` ([`renderer.js`](src/render/renderer.js)) and add it to `CHALLENGES` in `test/ui.mjs`. The engine generates the rest of the shader. [`lander.js`](src/envs/lander.js) is the short example. For a 3D one, [`drone.js`](src/envs/drone.js) and its drawing use the camera in [`space.js`](src/render/space.js).
+See [Add a challenge](CONTRIBUTING.md#add-a-challenge) in CONTRIBUTING.md. The engine generates the rest of the shader. For a 3D one, [`drone.js`](src/envs/drone.js) and its drawing use the camera in [`space.js`](src/render/space.js).
 
 ## Use your AI somewhere else
 

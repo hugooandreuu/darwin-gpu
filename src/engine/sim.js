@@ -25,13 +25,12 @@ export class Sim {
     this.W = weightCount(this.shape);
     this.layout = stateLayout(env.state);
     this.step = 0;
-    this.seed = 1;
     this.phase = PHASE.train;
     this.mask = 0;
 
     const U = GPUBufferUsage; // not at the top of the file: browsers without WebGPU do not have it
     const STORAGE = U.STORAGE | U.COPY_DST | U.COPY_SRC;
-    const buf = (size, usage = STORAGE) => device.createBuffer({ size: Math.ceil(size / 4) * 4, usage });
+    const buf = (size, usage = STORAGE) => device.createBuffer({ size, usage });
     this.infoSize = this.n + sensorLayout(env).size + env.actions.length;
     this.buffers = {
       params: buf(SLOT * MAX_BATCH, U.UNIFORM | U.COPY_DST),
@@ -109,20 +108,24 @@ export class Sim {
     this.device.queue.writeBuffer(this.buffers.params, 0, data);
   }
 
+  #pass(pipe, count, enc = this.device.createCommandEncoder()) {
+    const pass = enc.beginComputePass();
+    pass.setPipeline(pipe);
+    pass.setBindGroup(0, this.groups[this.live], [0]);
+    pass.setBindGroup(1, this.worldGroup);
+    pass.dispatchWorkgroups(count);
+    pass.end();
+    this.device.queue.submit([enc.finish()]);
+  }
+
   /** Puts every agent at its start, with no rewards, and empties the world unless told to keep it. */
-  reset({ seed = this.seed, phase = PHASE.train, keepWorld = false } = {}) {
+  reset({ seed, phase = PHASE.train, keepWorld = false }) {
     Object.assign(this, { seed: seed >>> 0, phase });
     if (!keepWorld) this.step = 0;
     this.#params(1);
     const enc = this.device.createCommandEncoder();
     if (!keepWorld) for (const b of Object.values(this.envBuffers)) enc.clearBuffer(b);
-    const pass = enc.beginComputePass();
-    pass.setPipeline(this.pipes.init);
-    pass.setBindGroup(0, this.groups[this.live], [0]);
-    pass.setBindGroup(1, this.worldGroup);
-    pass.dispatchWorkgroups(Math.ceil(this.n / 64));
-    pass.end();
-    this.device.queue.submit([enc.finish()]);
+    this.#pass(this.pipes.init, Math.ceil(this.n / 64), enc);
   }
 
   /**
@@ -163,14 +166,7 @@ export class Sim {
   /** What agent `i` senses and answers where it is now, without moving anybody: [observation, actions]. */
   async look(i) {
     this.#params(1, Math.max(0, this.step - 1), i); // the world as the last step left it
-    const enc = this.device.createCommandEncoder();
-    const pass = enc.beginComputePass();
-    pass.setPipeline(this.pipes.look);
-    pass.setBindGroup(0, this.groups[this.live], [0]);
-    pass.setBindGroup(1, this.worldGroup);
-    pass.dispatchWorkgroups(1);
-    pass.end();
-    this.device.queue.submit([enc.finish()]);
+    this.#pass(this.pipes.look, 1);
     return new Float32Array(await this.read(this.buffers.info, this.n * 4));
   }
 

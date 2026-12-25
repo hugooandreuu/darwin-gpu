@@ -27,8 +27,11 @@ export function drawChart(ctx, { x, y, width, height, unit }, { values, top, for
   ctx.fillRect(0, 0, width, height);
 
   const span = Math.max(20, roundUp(Math.max(1, values.length - 1)));
+  const label = (v) => format(v).replace(/[.,]0$/, '');
   const peak = roundUp(values.reduce((a, b) => Math.max(a, b), 1e-3) * 1.05);
-  const high = top ? Math.min(top, peak) : peak;
+  let high = top ? Math.min(top, peak) : peak;
+  while ((!top || high < top) && new Set([0, high / 2, high].map(label)).size < 3 && high < 10)
+    high = top ? Math.min(top, roundUp(high * 1.5)) : roundUp(high * 1.5);
   const left = 46 * unit, right = width - 64 * unit, up = 38 * unit, down = height - 30 * unit;
   const px = (g) => left + ((right - left) * g) / span;
   const py = (v) => down - ((down - up) * v) / high;
@@ -58,7 +61,7 @@ export function drawChart(ctx, { x, y, width, height, unit }, { values, top, for
     ctx.lineTo(right, py(v));
     ctx.stroke();
     ctx.globalAlpha = 1;
-    if (i % 2 === 0 && values.length) text(format(v).replace(/[.,]0$/, ''), left - 7 * unit, py(v) + 4 * unit, 11, INK, 'right');
+    if (i % 2 === 0 && values.length) text(label(v), left - 7 * unit, py(v) + 4 * unit, 11, INK, 'right');
   }
 
   text(title, left, 22 * unit, 14, INK, 'left', 600);

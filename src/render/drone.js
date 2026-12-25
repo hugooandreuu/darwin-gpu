@@ -51,7 +51,8 @@ export default {
 // Of each drone: where, when and how fast it last crashed, when it last appeared and crossed a ring, and how it was in the last picture.
 struct Mark { hit:vec3f, hit_at:u32, fall:vec3f, born:u32, pos:vec3f, ring:u32, vel:vec3f, crossed:u32, course:u32 };
 const STEP=0.02; // in seconds
-const LONG_AGO=1000000u;`,
+const LONG_AGO=1000000u;
+fn warmth(ring:u32,since:u32)->f32{return f32(min(ring,30u))+0.95*exp(-f32(min(since,999u))/11.0);}`,
     wgsl: `
 // A point of a trail is its place and its heat: rings crossed, plus how recent the last one was, or -1 where the trail is cut.
 fn write(base:u32,points:u32,every:u32,s:S,m:Mark,anew:bool,jumped:bool){
@@ -64,8 +65,7 @@ fn write(base:u32,points:u32,every:u32,s:S,m:Mark,anew:bool,jumped:bool){
     }
     var p=s.pos-s.vel*STEP*f32(age);
     if(!anew&&!jumped){p=mix(s.pos,m.pos,f32(age)/f32(view.gap));}
-    let since=f32(min(view.step-age-m.crossed,999u)); // points from before crossing wrap around to a very long time
-    let heat=f32(min(s.ring,30u))+0.95*exp(-since/11.0);
+    let heat=warmth(s.ring,view.step-age-m.crossed); // points from before crossing wrap around to a very long time
     trail[at]=vec4f(p.x,max(p.y,0.02),p.z,select(heat,-1.0,view.step-m.born<age+every));
   }
 }
@@ -129,15 +129,15 @@ const DARK=Glow(NOWHERE,vec2f(0.0),vec3f(0.0));
 /// A ribbon that faces the camera. If it is too thin to be seen, it is drawn wider and dimmer; without light, it has no width.
 fn ribbon(p:vec3f,along:vec3f,side:f32,width:f32,light:vec3f)->Glow{
   let d=depth_of(p); let w=max(width,1.1*min(view.scale,1.7)*d/view.focal);
-  let across=cross(along,p-eye()); let l=length(across); let seen=clear(p,d);
+  let across=cross(along,p-eye()); let l=length(across); let seen=clear(d);
   return Glow(project(p+across*(side*w*step(1e-3,seen)/max(l,1e-5))),vec2f(side,0.0),light*(width/w)*seen);
 }
 fn spot(p:vec3f,uv:vec2f,size:f32,light:vec3f)->Glow{
-  let d=depth_of(p); let r=max(size,1.5*min(view.scale,1.7)*d/view.focal); let seen=clear(p,d);
+  let d=depth_of(p); let r=max(size,1.5*min(view.scale,1.7)*d/view.focal); let seen=clear(d);
   return Glow(project(p+(cam.right*uv.x+cam.up*uv.y)*(r*step(1e-3,seen))),uv,light*(size*size/(r*r))*seen);
 }
 /// Light fades with distance, and near the camera, where it would blind it.
-fn clear(p:vec3f,depth:f32)->f32{
+fn clear(depth:f32)->f32{
   let near=mix(1.5,view.dist*0.8,view.follow);
   return exp(-max(depth-8.0,0.0)*0.012)*smoothstep(near*0.5,near*1.3,depth)*mix(1.0,0.45,view.follow);
 }
@@ -152,7 +152,7 @@ fn heat(w:f32)->vec3f{
 /// Point k of the trail of drone i, counting back from where it is now.
 fn point(i:u32,base:u32,points:u32,every:u32,k:u32)->vec4f{
   let m=marks[i]; let q=view.step/every;
-  if(k==0u){return vec4f(state[i].pos,select(f32(min(m.ring,30u))+0.95*exp(-f32(min(view.step-m.crossed,999u))/11.0),-1.0,view.step-m.born<every));}
+  if(k==0u){return vec4f(state[i].pos,select(warmth(m.ring,view.step-m.crossed),-1.0,view.step-m.born<every));}
   return trail[base+(q-k+1u)%points];
 }
 struct Bit { p:vec4f, along:vec3f, left:f32 }; // how much of its life it has left, from 1 to 0
@@ -180,7 +180,7 @@ fn bit(i:u32,base:u32,points:u32,every:u32,k:u32)->Bit{
   return ribbon(m.xyz,b.along*flip,f32(v&1u)*2.0-1.0,(0.02+0.07*b.left)*mix(1.0,0.5,view.follow),vec3f(1.5,1.05,0.55)*(m.w*b.left*mix(1.0,2.0,view.follow)));
 }
 @vertex fn lamp(@builtin(vertex_index) v:u32,@builtin(instance_index) i:u32)->Glow{
-  let m=marks[i]; let w=f32(min(m.ring,30u))+0.95*exp(-f32(min(view.step-m.crossed,999u))/11.0);
+  let m=marks[i]; let w=warmth(m.ring,view.step-m.crossed);
   let much=select(seen_of(i),1.0+2.5*view.follow,i==view.picked); if(much<0.01){return DARK;}
   return spot(state[i].pos,square(v)*2.0-1.0,0.10,tinted(i,heat(w))*0.30*much);
 }

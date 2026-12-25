@@ -36,21 +36,23 @@ export function shapeFor(env, { sensors, actions, hidden }) {
   return { inputs: sensors.reduce((n, id) => n + size.get(id), 0), hidden, outputs: actions.length };
 }
 
+const hashWGSL = `fn hash(a:u32)->u32{var x=a;x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
+fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}`;
+
 /** Struct and helpers that both the simulation and the renderer need. */
 export const commonWGSL = (env) => `
 struct S { ${env.state.map(([n, t]) => `${n}:${t}`).join(', ')} };
 struct P { step:u32, seed:u32, mask:u32, n:u32, probe:u32, phase:u32, pad0:u32, pad1:u32 };
-fn hash(a:u32)->u32{var x=a;x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
+${hashWGSL}
 fn hash2(a:u32,b:u32)->u32{return hash(a^(hash(b+0x9e3779b9u)));}
 fn hash3(a:u32,b:u32,c:u32)->u32{return hash2(a,hash2(b,c));}
-fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}
 ${env.common ?? ''}`;
 
 export function simWGSL(env, choice) {
   const shape = shapeFor(env, choice);
   const o = offsets(shape);
-  const { inputs: I, hidden: H, outputs: O } = shape;
-  const W = o.outBias + O;
+  const { inputs: I, hidden: H } = shape;
+  const W = weightCount(shape);
   const layout = sensorLayout(env);
   const NS = layout.size;
   const NA = env.actions.length;
@@ -123,8 +125,7 @@ struct M { seed:u32, rate:f32, sigma:f32, n:u32 };
 @group(0) @binding(1) var<storage,read> src:array<f32>;
 @group(0) @binding(2) var<storage,read_write> dst:array<f32>;
 @group(0) @binding(3) var<storage,read> parent:array<u32>;
-fn hash(a:u32)->u32{var x=a;x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
-fn unit(h:u32)->f32{return f32(h>>8u)/16777216.0;}
+${hashWGSL}
 ${crossover ? `// The hidden neuron that weight k belongs to. The biases of the outputs go together, as one more.
 fn neuron(k:u32)->u32{
   if(k<${o.hiddenBias}u){return k/${I}u;}

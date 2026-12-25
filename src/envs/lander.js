@@ -8,7 +8,6 @@ export default {
   },
   episode: 1200,
   bounds: [-1, 0, 1, 3],
-  wraps: false,
 
   state: [['pos', 'vec2f'], ['vel', 'vec2f'], ['tilt', 'f32'], ['spin', 'f32'], ['pad', 'f32'], ['thrust', 'f32'], ['age', 'f32'], ['hue', 'f32']],
 
@@ -30,7 +29,7 @@ export default {
     { id: 'fuel', weight: 0, min: -5, max: 5, label: { en: 'Burning fuel', es: 'Gastar combustible' } },
   ],
   metric: {
-    of: (sum) => sum.landed / Math.max(1, sum.landed + sum.failed),
+    of: (sum) => sum.landed / (sum.landed + sum.failed),
     format: (v) => `${(v * 100).toFixed(0)}%`,
     margin: 0.1, // advantage over random brains that counts as having learned
     label: { en: 'good landings', es: 'aterrizajes buenos' },
@@ -52,7 +51,7 @@ fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   q.vel+=vec2f(-sin(q.tilt),cos(q.tilt))*0.001*q.thrust-vec2f(0.0,0.0004);
   q.pos+=q.vel; *s=q;
   (*r)[4]=q.thrust*0.01;
-  let lost=abs(q.pos.x)>1.5||q.pos.y>3.5||q.age>LIMIT; let down=q.pos.y<=0.0;
+  let lost=abs(q.pos.x)>1.5||q.pos.y>3.5||q.age>=LIMIT; let down=q.pos.y<=0.0;
   if(!lost&&!down){return false;}
   let off=abs(q.pos.x-q.pad); let v=length(q.vel);
   let good=down&&!lost&&off<0.12&&v<0.012&&abs(q.tilt)<0.3;
