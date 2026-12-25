@@ -22,7 +22,7 @@ try {
     for (const seed of seeds) {
       const r = (out[`${env.id} seed ${seed}`] = {});
       const lab = await Lab.create(device, env, { seed });
-      const once = seed === seeds[0]; // for the checks that ask nothing about the seed
+      const once = Object.is(seed, seeds[0]); // for the checks that ask nothing about the seed
 
       // The shader and the CPU version of the network must agree.
       await lab.tick(10);
