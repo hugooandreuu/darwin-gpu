@@ -29,12 +29,12 @@ function makeCircleLap({ seed = 0x12345678, name = 'Ana', done = 750, radius = 1
   return { seed, name, crossed, points };
 }
 
-function headerEnd(bytes) {
-  let at = 6 + bytes.readUInt16LE(4);
-  for (let k = 0; k < 8; k++) {
-    while (bytes[at++] & 0x80) {}
-  }
-  return at;
+/** The bytes of a lap put together by hand, valid unless told otherwise, so that a test can break one rule and no other. */
+function record({ steps = [1, 1, 1, 1, 1, 1, 1, 1], count = 3, first = [0, 0, 0], deltas = Array(6).fill(0) } = {}) {
+  const head = Buffer.alloc(6);
+  const middle = Buffer.alloc(8);
+  [count, ...first].forEach((v, k) => middle.writeInt16LE(v, k * 2));
+  return sign(Buffer.concat([head, Buffer.from(steps), middle, Buffer.from(deltas), Buffer.alloc(4)]));
 }
 
 test('round trip preserves seed, cleaned name, crossings and positions within 1.1 cm', () => {
@@ -130,9 +130,12 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
   for (const text of ['lap1.', 'lap1.a', 'lap1.a\n', 'lap1.%%%=', link + '=', link.slice(0, -3), 'lap1.' + 'A'.repeat(10_000)]) {
     refuses(text, 'damaged');
   }
-  // Flip non-zero padding bit in base64url when length is not a multiple of 4.
-  const padded = link.length % 4 !== 0 ? link.slice(0, -1) + (link.at(-1) === 'A' ? 'B' : 'A') : link + 'A';
-  refuses(padded, 'damaged');
+  // The same bytes written another way: the last character carries padding bits, which have to be zero.
+  const padded = record({ deltas: [0, 0, 0, 0, 0, 0] });
+  assert.notEqual(padded.slice(5).length % 4, 0);
+  const twin = padded.slice(0, -1) + alphabet[alphabet.indexOf(padded.at(-1)) + 1];
+  assert.deepEqual(decode(twin), decode(padded));
+  refuses(twin, 'damaged');
 
   // Bad name length and invalid UTF-8.
   const named = (name) => {
@@ -145,50 +148,26 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
   refuses(changed((b) => { b[6] = 0xff; }), 'damaged');
   assert.equal(readLap(changed((b) => { b[6] = 0x0a; })).name, '');
 
-  // Bad crossings: duplicate (delta = 0), over-limit (> 3000), overlong varint.
-  refuses(changed((b) => { b[7] = 0; }), 'damaged');
-  refuses(changed((b) => {
-    b[7] = 0xb9; // 3001 in two bytes
-    b[8] = 0x17;
-  }), 'damaged');
-  {
-    const b = decode(link);
-    const out = Buffer.concat([b.subarray(0, 7), Buffer.from([0x80, 0x00]), b.subarray(8)]);
-    refuses(sign(out), 'damaged');
-  }
-  // 3-byte varint in crossings.
-  {
-    const b = decode(link);
-    const out = Buffer.concat([b.subarray(0, 7), Buffer.from([0x80, 0x80, 0x01]), b.subarray(8)]);
-    refuses(sign(out), 'damaged');
-  }
+  // Crossings: two at once, one past the limit, and numbers written with more bytes than they need.
+  assert.deepEqual(readLap(record()).crossed, [1, 2, 3, 4, 5, 6, 7, 8]);
+  refuses(record({ steps: [1, 0, 1, 1, 1, 1, 1, 2] }), 'damaged');
+  const long = (last) => record({ steps: [1, 1, 1, 1, 1, 1, 1, last & 0x7f | 0x80, last >> 7], count: 601, deltas: Array(1800).fill(0) });
+  assert.equal(readLap(long(2993)).crossed[7], 3000);
+  refuses(record({ steps: [1, 1, 1, 1, 1, 1, 1, 0xb2, 0x17], count: 602, deltas: Array(1803).fill(0) }), 'damaged'); // 3001
+  refuses(record({ steps: [0x81, 0, 1, 1, 1, 1, 1, 1, 1] }), 'damaged');
+  refuses(record({ steps: [1, 1, 1, 1, 1, 1, 1, 0x80, 0x80, 0x80, 0x80, 0x80, 1], deltas: Array(9).fill(0), count: 4 }), 'damaged'); // 1 << 35 is 8 in 32 bits
 
-  // Wrong point count (too few / too many).
-  refuses(changed((b) => {
-    const at = headerEnd(b);
-    b.writeUInt16LE(b.readUInt16LE(at) - 1, at);
-  }), 'damaged');
-  refuses(changed((b) => {
-    const at = headerEnd(b);
-    b.writeUInt16LE(b.readUInt16LE(at) + 1, at);
-  }), 'damaged');
+  // Points: one fewer and one more than the crossings ask for.
+  refuses(record({ count: 2, deltas: [0, 0, 0] }), 'damaged');
+  refuses(record({ count: 4, deltas: Array(9).fill(0) }), 'damaged');
 
-  // First point out of bounds (x > 40, x < -40, y < 0, y > 40, z > 40).
-  for (const [offset, val] of [[0, 2001], [0, -2001], [2, -1], [2, 2001], [4, 2001]]) {
-    refuses(changed((b) => {
-      const at = headerEnd(b) + 2 + offset;
-      b.writeInt16LE(val, at);
-    }), 'damaged');
-  }
-
-  // Delta pushing a subsequent point out of bounds.
-  {
-    const b = decode(link);
-    const at = headerEnd(b) + 2;
-    b.writeInt16LE(2000, at); // x = 40 m
-    // First delta for x is positive (+2) -> 2001 -> out of bounds.
-    const raw = Buffer.concat([b.subarray(0, at + 6), Buffer.from([4]), b.subarray(at + 7)]);
-    refuses(sign(raw), 'damaged');
+  // Out of bounds at the first point and back inside at the second, and the other way round. A delta of 1 is written 2, and -1 is 1.
+  for (const [axis, edge, out] of [[0, 2000, 1], [0, -2000, -1], [1, 0, -1], [1, 2000, 1], [2, 2000, 1], [2, -2000, -1]]) {
+    const at = (value) => [0, 0, 0].with(axis, value);
+    const [away, back] = out > 0 ? [2, 1] : [1, 2];
+    assert.ok(readLap(record({ first: at(edge) })));
+    refuses(record({ first: at(edge + out), deltas: [...at(back), 0, 0, 0] }), 'damaged');
+    refuses(record({ first: at(edge), deltas: [...at(away), ...at(back)] }), 'damaged');
   }
 
   // Trailing byte before CRC.
@@ -202,13 +181,6 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
     const b = decode(link);
     b[b.length - 5] = 0x80;
     refuses(sign(b), 'damaged');
-  }
-  // Overlong varint in delta.
-  {
-    const b = decode(link);
-    const at = headerEnd(b) + 2 + 6;
-    const out = Buffer.concat([b.subarray(0, at), Buffer.from([0x80, 0x00]), b.subarray(at + 1)]);
-    refuses(sign(out), 'damaged');
   }
   // Single-character flips.
   for (const changed of changesOfOneCharacter(link)) assert.throws(() => readLap(changed), LinkError);
@@ -346,6 +318,7 @@ test('layLap keeps up axis pointing up and forward aligned during straight level
     const up = turned(q, [0, 1, 0]);
     const ahead = turned(q, [0, 0, 1]);
     assert.ok(up[1] > 0.95, `up.y too low at step ${s}: ${up[1]}`);
+    assert.ok(up[2] > 0.1, `not leaning into the air at step ${s}: ${up[2]}`);
     assert.ok(ahead[2] > 0.95, `ahead.z too low at step ${s}: ${ahead[2]}`);
     assert.ok(Math.abs(floats[base + layout.at.vel / 4 + 2] - 5) < 1e-4);
   }
