@@ -114,8 +114,6 @@ export class Front {
     $('front-notice').textContent = notice ? t(notice) : '';
     $('race-note').textContent = note;
     $('race-go').hidden = !ready;
-    $('race-go').className = ready ? 'main' : '';
-    $('ride').className = ready ? 'quiet' : 'main';
     $('front').classList.toggle('aboard', camera.follow);
     const aboard = camera.follow && !this.lapse;
     const values = { g: count(lab.generation), n: count(lab.sim.n) };

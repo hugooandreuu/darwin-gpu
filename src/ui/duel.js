@@ -84,6 +84,13 @@ export async function fly(device, env, brains, seed, wanted = () => true) {
   }
 }
 
+/** Makes room in a recording for a longer race. Whoever was in it leaves when what was recorded ends. */
+export function stretch(flight, last) {
+  const states = new ArrayBuffer((flight.states.byteLength / (flight.last + 1)) * (last + 1));
+  new Uint8Array(states).set(new Uint8Array(flight.states));
+  return { ...flight, states, last, runs: flight.runs.map((run) => ({ ...run, gone: run.gone ?? flight.last + 1 })) };
+}
+
 /** What one of them did. A crash shows as another circuit: whoever crashes sets off again somewhere else. */
 export function follow(states, { stride, at }, count, i) {
   const whole = new Uint32Array(states);

@@ -38,30 +38,35 @@
       <p id="race-note"></p>
     </div>
     <div id="front-actions">
+      <button id="fly-it" class="main" data-t="flyIt"></button>
       <button id="race-go" data-t="raceGo" hidden></button>
-      <button id="ride" class="main"></button>
+      <button id="ride"></button>
       <button id="front-play" class="quiet" data-t="pause"></button>
     </div>
     <div id="strip-row">
       <p id="strip-key" data-t="stripKey"></p>
-      <a id="to-lab" class="quiet" href="#laboratory" data-t="toLab"></a>
+      <a id="to-lab" href="#laboratory" data-t="toLab"></a>
     </div>
     <canvas id="strip" role="img"></canvas>
     <p id="front-status" class="unseen" role="status"></p>
   </section>
 
-  <section id="race" aria-labelledby="race-title" hidden>
+  <section id="race" aria-labelledby="race-title" tabindex="-1" hidden>
     <div id="race-top">
       <p id="race-clock"></p>
       <ol id="race-board"></ol>
       <button id="race-leave" class="quiet" data-t="raceLeave"></button>
     </div>
     <p id="race-count" aria-hidden="true" hidden></p>
+    <p id="race-hint" hidden></p>
+    <b id="race-arrow" aria-hidden="true" hidden></b>
+    <b id="race-stick" aria-hidden="true" hidden><i></i></b>
     <div id="race-end">
       <h2 id="race-title" tabindex="-1"></h2>
       <p id="race-why"></p>
       <div id="race-actions">
         <button id="race-invite" data-t="raceInvite"></button>
+        <button id="race-fly"></button>
         <button id="race-train"></button>
         <button id="race-again" class="quiet" data-t="raceAgain"></button>
         <button id="race-other" class="quiet" data-t="raceOther"></button>
@@ -72,7 +77,7 @@
         <input id="race-name" maxlength="24" autocomplete="off">
         <button id="race-copy" data-t="copy"></button>
         <button id="race-share" type="button" data-t="raceShare"></button>
-        <p data-t="raceMayDiffer"></p>
+        <p id="race-carries"></p>
       </form>
     </div>
     <p id="race-status" class="unseen" role="status"></p>

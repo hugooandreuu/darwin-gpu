@@ -11,8 +11,8 @@ const MAX_HIDDEN = 64; // Same limit as the brain file importer.
 const SENSORS = [['ring', 3], ['after', 3], ['velocity', 3], ['level', 3], ['spin', 3]];
 const ACTIONS = [['thrust'], ['pitch'], ['yaw'], ['roll']];
 const HEADER_BYTES = 9;
-const CRC_BYTES = 4;
-const MAX_NAME_BYTES = 768; // Bounds combining sequences while leaving room for 24 multi-code-point emoji.
+export const CRC_BYTES = 4;
+export const MAX_NAME_BYTES = 768; // Bounds combining sequences while leaving room for 24 multi-code-point emoji.
 const MAX_NAME_LENGTH = 24;
 const MAX_WEIGHTS = weightCount({ inputs: SENSORS.reduce((sum, [, size]) => sum + size, 0), hidden: MAX_HIDDEN, outputs: ACTIONS.length });
 const MAX_TEXT = PREFIX.length + Math.ceil((HEADER_BYTES + CRC_BYTES + MAX_NAME_BYTES + MAX_WEIGHTS * 4) * 4 / 3);
@@ -21,8 +21,8 @@ const BITS = 22;
 const SCALE = 2 ** 17;
 const SIGN = 1 << (BITS - 1);
 const MASK = (SIGN << 1) - 1;
-const encoder = new TextEncoder();
-const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+export const encoder = new TextEncoder();
+export const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 /** The code is stable so the caller can translate each reason. */
@@ -34,14 +34,14 @@ export class LinkError extends Error {
   }
 }
 
-function cleanName(name) {
+export function cleanName(name) {
   if (typeof name !== 'string' || name.length > MAX_NAME_BYTES) throw new LinkError('damaged');
   const clean = name.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, '');
   if ([...graphemes.segment(clean)].length > MAX_NAME_LENGTH) throw new LinkError('damaged');
   return clean;
 }
 
-function crc32(bytes) {
+export function crc32(bytes) {
   let crc = -1;
   for (const byte of bytes) {
     crc ^= byte;
@@ -50,7 +50,7 @@ function crc32(bytes) {
   return (crc ^ -1) >>> 0;
 }
 
-const encode = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const encode = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 function maskFor(ids, table) {
   if (!Array.isArray(ids) || !ids.length || ids.length > table.length) throw new LinkError('mismatch');

@@ -1,4 +1,4 @@
-// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race|link]
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race|pilot|link]
 // Without a part it runs all of them at once, each in its own Chrome.
 // Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
@@ -9,10 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '../scripts/serve.mjs';
 import { offsets } from '../src/engine/net.js';
 import { HOUSE } from '../src/ui/house.js';
+import { readLap } from '../src/ui/lap.js';
 import { readLink, writeLink } from '../src/ui/link.js';
 
 const CHALLENGES = ['creatures', 'lander', 'drone'];
-const PARTS = [...CHALLENGES, 'page', 'race', 'link'];
+const PARTS = [...CHALLENGES, 'page', 'race', 'pilot', 'link'];
 const part = process.argv[2];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
@@ -297,11 +298,11 @@ async function front() {
   await js(`document.activeElement.blur()`);
   const stops = [];
   const offer = await shown('#race-go'); // by now there is one that can race, unless the graphics card is slow
-  for (let k = 0; k < (offer ? 7 : 6); k++) {
+  for (let k = 0; k < (offer ? 8 : 7); k++) {
     await press('Tab', 9);
     stops.push(await focused());
   }
-  check(stops.join() === `source,language,${offer ? 'race-go,' : ''}ride,front-play,to-lab,view`, `front: the keyboard finds only what is there (${stops})`);
+  check(stops.join() === `source,language,fly-it,${offer ? 'race-go,' : ''}ride,front-play,to-lab,view`, `front: the keyboard finds only what is there (${stops})`);
   check((await visible('#experiment, #mind, #tools, #challenges, #result, #play')).length === 0, 'front: the panels of the laboratory are away');
   const { nodes } = await send('Accessibility.getFullAXTree');
   const controls = nodes.filter((n) => !n.ignored && ['button', 'link', 'image', 'img', 'application', 'heading'].includes(n.role?.value));
@@ -366,7 +367,7 @@ async function front() {
   await watch('front-phone');
   check(!(await covered()).wrong.length, 'front: nor does a text cover the circuit on a phone');
   check((await wide()) <= 390, 'front: nothing overflows on a phone');
-  check(await js(`['#front-title', '#front-what', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= 844 && b.width > 0; })`), 'front: and everything fits without scrolling');
+  check(await js(`['#front-title', '#front-what', '#fly-it', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= 844 && b.width > 0; })`), 'front: and everything fits without scrolling');
   await click('#ride');
   await sleep(1500);
   await shot('ui-front-phone-aboard');
@@ -460,19 +461,19 @@ async function race() {
   const pace = (seconds) => js(`new Promise((ok) => { const gaps = []; let last = performance.now(); const end = last + ${seconds * 1000}; requestAnimationFrame(function next(now) { gaps.push(now - last); last = now; if (now < end) return requestAnimationFrame(next); gaps.sort((a, b) => a - b); ok([gaps[gaps.length >> 1], gaps[Math.floor(gaps.length * .99)], gaps.at(-1)].map(Math.round).join(' / ')); }); })`);
   await open('');
   await sleep(1500);
-  check(!(await shown('#race-go')) && /48 de 64/.test(await text('#race-note')) && (await mains()) === 'ride', `race: at first it says what is missing. ${await text('#race-note')}`);
+  check(!(await shown('#race-go')) && /48 de 64/.test(await text('#race-note')) && (await mains()) === 'fly-it', `race: at first it says what is missing. ${await text('#race-note')}`);
   await catchLab();
   const t0 = Date.now();
   await offered();
   console.log(`     offered after ${((Date.now() - t0) / 1000).toFixed(0)} s, at ${await text('#front-when')}`);
   console.log(`     ${await text('#race-note')}`);
-  check((await mains()) === 'race-go' && (await shown('#ride')), 'race: when it is offered it is the main thing, and riding a drone is still there');
+  check((await mains()) === 'fly-it' && (await shown('#ride')), 'race: when it is offered, flying is still the main thing and riding a drone is still there');
   console.log(`     frames while training, ms (median / 99 % / longest): ${await pace(10)}`);
   await both('ready');
   await size(844, 390, true);
   await sleep(600);
   await shot('ready-844x390');
-  const inside = () => js(`document.documentElement.scrollWidth <= innerWidth && ['#front-title', '#front-what', '#race-note', '#race-go', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth; })`);
+  const inside = () => js(`document.documentElement.scrollWidth <= innerWidth && ['#front-title', '#front-what', '#race-note', '#fly-it', '#race-go', '#ride', '#front-play', '#to-lab', '#strip'].every((s) => { const b = document.querySelector(s).getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight && b.right <= innerWidth; })`);
   check(await inside(), 'race: the front page that offers it fits in a phone lying down');
   await phone();
   await sleep(300);
@@ -577,6 +578,205 @@ async function race() {
   check(!after[0] && !after[1], `race: and frees what it had drawn (${after})`);
 }
 
+/** Flying by hand: every way of doing it, what happens after a crash, and the lap that is sent to somebody else. */
+async function pilot() {
+  const tap = async (key, code = key) => js(`dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', code: '${code}', bubbles: true })), dispatchEvent(new KeyboardEvent('keyup', { key: '${key}', code: '${code}', bubbles: true }))`);
+  const flying = (seconds = 30) => until(`window.flier && !window.flier.ended && window.flier.step > 0`, seconds);
+  /** Keeps at hand whoever flies, and somebody who can take the mouse and point at the next ring. */
+  const watch = () => js(`(async () => {
+    const { Pilot } = await import('/src/ui/pilot.js');
+    const advance = Pilot.prototype.advance;
+    Pilot.prototype.advance = function (...a) { window.flier = this; window.wish = a[1]; return advance.apply(this, a); };
+    const clamp = (v) => Math.max(-1, Math.min(1, v));
+    const hand = (v) => Math.sign(v) * (0.06 + 0.94 * Math.abs(v) ** (2 / 3)); // what the mouse has to say for a turn of v
+    window.point = (event = 'pointermove') => {
+      const { state, rings, run, heading } = window.flier;
+      const ring = rings[run.rings];
+      if (!ring) return;
+      const to = ring.at.map((v, k) => v - state.pos[k]);
+      const off = Math.atan2(to[0], to[2]) - heading;
+      const reach = 0.35 * Math.min(innerWidth, innerHeight);
+      const [x, y] = [clamp(-2 * Math.atan2(Math.sin(off), Math.cos(off))), clamp(to[1] * 0.6)];
+      dispatchEvent(new PointerEvent(event, { pointerType: 'mouse', bubbles: true, buttons: 0, clientX: innerWidth / 2 + hand(x) * reach, clientY: innerHeight / 2 - hand(y) * reach }));
+    };
+  })()`);
+  const hands = (on) => js(on ? `window.pointing ??= setInterval(() => window.flier && !window.flier.over && window.point(), 15); void 0` : `clearInterval(window.pointing), (window.pointing = null)`);
+  const state = () => js('(({ step, run, state, waits }) => ({ step, waits, run, pos: state.pos, vel: state.vel }))(window.flier)');
+
+  await open('');
+  await sleep(1500);
+  check((await mains()) === 'fly-it' && (await text('#fly-it')) === 'Pilota tú un dron', 'pilot: from the first second, it is the main thing to do');
+  const boxes = () => js(`Object.fromEntries(['fly-it', 'to-lab'].map((id) => { const b = document.getElementById(id).getBoundingClientRect(); return [id, [Math.round(b.width), Math.round(b.height)]]; }))`);
+  const big = await boxes();
+  check(big['fly-it'][1] >= 60 && big['to-lab'][1] >= 52 && big['to-lab'][0] >= 200, `pilot: the buttons are big (${JSON.stringify(big)})`);
+  await both('front');
+  await size(2000, 1080);
+  await sleep(500);
+  await shot('front-2000x1080');
+  await size(844, 390, true);
+  await sleep(500);
+  await shot('front-844x390');
+  // Nothing on top of anything, in any size.
+  for (const [width, height] of [[1440, 900], [1024, 768], [844, 390], [390, 844], [320, 640]]) {
+    await size(width, height, width < 1000);
+    await sleep(300);
+    const over = await js(`(() => {
+      const all = ['#front-title', '#story', '#fly-it', '#race-go', '#ride', '#front-play', '#strip-key', '#to-lab'].map((s) => document.querySelector(s)).filter((e) => e.checkVisibility() && e.getBoundingClientRect().width > 1).map((e) => {
+        const words = document.createRange();
+        words.selectNodeContents(e);
+        return [e.id, (e.matches('button, a') ? e : words).getBoundingClientRect()];
+      });
+      return all.flatMap(([x, a], k) => all.slice(k + 1).filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([y]) => x + ' and ' + y)).join();
+    })()`);
+    check(!over, `pilot: at ${width}x${height} nothing covers anything. ${over}`);
+  }
+  await laptop();
+  await watch();
+
+  // With the keys.
+  await click('#fly-it');
+  await until(`!document.querySelector('#race-count').hidden`, 30);
+  await shot('countdown');
+  check(/Flechas o WASD/.test(await text('#race-hint')) && (await focused()) === 'race' && (await js(`document.querySelector('#stage').inert`)), `pilot: before it starts, it says how. ${await text('#race-hint')}`);
+  await flying();
+  const held = (type, code) => send('Input.dispatchKeyEvent', { type, key: code, code, windowsVirtualKeyCode: { ArrowRight: 39, ArrowUp: 38 }[code] });
+  await held('rawKeyDown', 'ArrowRight');
+  await held('rawKeyDown', 'ArrowUp');
+  await sleep(300);
+  const wish = await js('window.wish');
+  await held('keyUp', 'ArrowRight');
+  await held('keyUp', 'ArrowUp');
+  check(wish.turn === 1 && wish.climb === 1, `pilot: the arrows steer (${JSON.stringify(wish)})`);
+  const before = await state();
+  await sleep(1000);
+  const after = await state();
+  check(Math.abs(after.step - before.step - 50) < 20, `pilot: it flies at real speed (${after.step - before.step} steps in one second)`);
+
+  // Nobody holds it: sooner or later it leaves the circuit, and goes on from the last ring.
+  await until('window.flier.run.crashes > 0', 30);
+  await sleep(100);
+  check(/Choque o aro perdido/.test(await text('#race-hint')) && (await shown('#race-hint')) && !(await js('window.flier.over')), `pilot: a crash is not the end. ${await text('#race-hint')}`);
+  await shot('crash');
+  const crashed = await state();
+  await until(`window.flier.waits === 0 && window.flier.step > ${crashed.step} + 40`, 10);
+  check(Math.hypot(...(await state()).vel) > 0.5, 'pilot: and it flies again');
+
+  // The mouse, only after a click, because the keys were in use. R sets off again.
+  await hands(true);
+  await sleep(300);
+  check(!(await js('window.flier.run.done')), 'pilot: moving the mouse away does not take the drone from the keys');
+  await tap('r', 'KeyR');
+  await js('window.flier = null');
+  await flying(5);
+  const again = await state();
+  check(again.run.crashes === 0 && again.run.rings === 0 && again.step < 60, 'pilot: R sets off again at once, on the same circuit');
+  await js(`window.point('pointerdown')`);
+  await until('window.flier.run.rings >= 1', 20);
+  check(!(await shown('#race-hint')) || /Choque/.test(await text('#race-hint')), 'pilot: after the first ring, nothing covers the race');
+  await until('window.flier.run.rings >= 3', 30);
+  await shot('mouse-1440x900');
+  await phone();
+  await sleep(700);
+  check(await fits(), 'pilot: it fits in a phone');
+  await shot('mouse-390x844');
+  await size(844, 390, true);
+  await sleep(700);
+  check(await fits(), 'pilot: and lying down');
+  await shot('mouse-844x390');
+  await laptop();
+  await ended();
+  await sleep(500);
+  const first = (await state()).run;
+  console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
+  check(first.done > 0, `pilot: whoever points at the rings completes the lap (${JSON.stringify(first)})`);
+  check((await mains()).split(',').length === 1, `pilot: a single main button at the end (${await mains()})`);
+  check(!/aprend|learn/i.test(await text('#race')), 'pilot: nobody says that anybody learned');
+  await both('end');
+  check(await fits(), 'pilot: the end fits');
+  await phone();
+  check(await fits(), 'pilot: the end fits in a phone');
+  await size(844, 390, true);
+  await sleep(400);
+  await shot('end-844x390');
+  check(await fits(), 'pilot: and lying down');
+  await laptop();
+
+  // The lap, sent to somebody else.
+  await click('#race-invite');
+  await js(`(() => { const e = document.querySelector('#race-name'); e.value = 'Leo'; e.dispatchEvent(new Event('input')); window.copied = null; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text) => { window.copied = text; } } }); document.querySelector('#race-form').requestSubmit(); })()`);
+  await until('window.copied', 5);
+  const sent = await js('window.copied');
+  const place = sent.slice(sent.indexOf('#'));
+  const lap = readLap(place.slice(6));
+  check(lap.name === 'Leo' && lap.crossed.at(-1) === first.done, `pilot: a link of ${sent.length} characters with the lap`);
+  await hands(false);
+  await escape();
+  check(!(await shown('#race')) && (await focused()) === 'fly-it' && !(await js(`document.body.matches('.flying, .racing')`)), 'pilot: Escape leaves it');
+
+  // Whoever opens it sees that lap, and flies against it.
+  await open(place);
+  await until(`/ s\\.$/.test(document.querySelector('#race-why').textContent)`, 30);
+  await sleep(2500);
+  const why = await text('#race-why');
+  check((await text('#race-title')) === 'Leo te reta' && /pilotada a mano/.test(why) && why.includes((first.done / 50).toFixed(2).replace('.', ',')) && (await mains()) === 'race-fly', `pilot: the lap arrives. ${why}`);
+  await both('challenge');
+  await phone();
+  check(await fits(), 'pilot: the challenge fits in a phone');
+  await laptop();
+  await watch();
+  await click('#race-fly');
+  await flying();
+  check((await js(`[...document.querySelectorAll('#race-board .name')].map((e) => e.textContent).join()`)) === 'Tú,Leo', 'pilot: and the race is against that lap');
+
+  // With a finger.
+  await escape();
+  await phone();
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await js('window.flier = null');
+  await click('#fly-it');
+  await flying();
+  const finger = (type, ...points) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+  await finger('touchStart', [200, 600]);
+  await finger('touchMove', [240, 570]);
+  await sleep(250);
+  const touch = await js('window.wish');
+  check(touch.turn > 0.2 && touch.climb > 0.1 && (await shown('#race-stick')) && /dedo/.test(await text('#race-hint')), `pilot: a finger steers (${JSON.stringify(touch)})`);
+  await finger('touchStart', [240, 570], [320, 500]);
+  await sleep(150);
+  check((await js('window.wish.push')) === 1, 'pilot: and a second one speeds up');
+  await shot('touch-390x844');
+  await finger('touchEnd');
+  await sleep(150);
+  check(!(await shown('#race-stick')) && (await js('window.wish.turn')) === 0, 'pilot: without fingers, straight ahead');
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+
+  // Leaving in the middle of a step, many times, and in a hurry.
+  await laptop();
+  for (let k = 0; k < 4; k++) {
+    await escape();
+    await js('window.flier = null');
+    await click('#fly-it');
+    if (k % 2) await flying();
+    else await sleep(k * 60);
+  }
+  await escape();
+  await sleep(1500);
+  check(!(await shown('#race')) && !errors.length, `pilot: leaving at any moment breaks nothing. ${errors.join(' ')}`);
+
+  // With reduced motion it can be flown all the same: it is the person who moves it.
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+  await open('');
+  await watch();
+  await click('#fly-it');
+  await flying();
+  const calm = (await state()).step;
+  await sleep(600);
+  check((await state()).step > calm + 10, 'pilot: also with reduced motion');
+  await shot('calm');
+  await escape();
+  await send('Emulation.setEmulatedMedia', { features: [] });
+}
+
 /** What sees whoever opens a challenge, with a good link and with others that are not. */
 async function link() {
   const { brain } = readLink(HOUSE);
@@ -592,7 +792,7 @@ async function link() {
   await sleep(3000);
   console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
   check((await text('#race-title')) === `${name} te reta`, 'challenge: first, who it is from');
-  check((await mains()) === 'race-train', 'challenge: a single main button');
+  check((await mains()) === 'race-fly', 'challenge: a single main button');
   check(await fits(), 'challenge: it fits');
   await both('challenge');
   await phone();
@@ -624,7 +824,7 @@ async function link() {
   for (const [kind, [place, expected]] of Object.entries(bad)) {
     await open(place);
     await sleep(1200);
-    check((await shown('#front-notice')) && expected.test(await text('#front-notice')) && !(await shown('#race')) && (await mains()) === 'ride', `link (${kind}): ${await text('#front-notice')}`);
+    check((await shown('#front-notice')) && expected.test(await text('#front-notice')) && !(await shown('#race')) && (await mains()) === 'fly-it', `link (${kind}): ${await text('#front-notice')}`);
     if (kind !== 'broken') continue;
     await both('broken');
     await until(`/cámara rápida|generación [1-9]/i.test(document.querySelector('#front').textContent)`, 60);
@@ -1094,7 +1294,7 @@ try {
     await front();
     await open();
   }
-  await (part === 'page' ? page() : part === 'race' ? race() : part === 'link' ? link() : challenge(part));
+  await (part === 'page' ? page() : part === 'race' ? race() : part === 'pilot' ? pilot() : part === 'link' ? link() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
   console.log(error.stack, errors.join('\n'));
