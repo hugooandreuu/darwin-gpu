@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { serve } from '../../scripts/serve.mjs';
+import { removeProfile } from './profile.mjs';
 
 const candidates = [
   process.env.CHROME,
@@ -18,12 +19,14 @@ if (!chrome) throw new Error('Chrome not found: set CHROME to its path');
 
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'darwin-gpu-'));
 let child;
-const finish = (code) => {
-  child?.kill();
-  setTimeout(() => {
-    try { fs.rmSync(profile, { recursive: true, force: true }); } catch {}
-    process.exit(code);
-  }, 1000);
+let limit;
+let finished = false;
+const finish = async (code) => {
+  if (finished) return; // the first result counts, even if time runs out while it cleans
+  finished = true;
+  clearTimeout(limit);
+  await removeProfile(child, profile);
+  process.exit(code);
 };
 const server = await serve(0, (url, body) => {
   if (url !== '/result') return;
@@ -33,4 +36,4 @@ const server = await serve(0, (url, body) => {
 });
 const query = process.argv[2] ? `?${process.argv[2]}` : '';
 child = spawn(chrome, ['--headless=new', '--no-first-run', `--user-data-dir=${profile}`, '--enable-unsafe-webgpu', '--force_high_performance_gpu', `http://127.0.0.1:${server.address().port}/test/gpu/page.html${query}`], { stdio: 'ignore' });
-setTimeout(() => { console.log('Timed out'); finish(1); }, 240_000);
+limit = setTimeout(() => { console.log('Timed out'); finish(1); }, 240_000);
