@@ -175,16 +175,16 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
 #front { --side: 32px; position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 32px; pointer-events: none; }
 #front > :not(#strip) { margin-inline: var(--side); }
 #front button, #front a { pointer-events: auto; }
-#front-title { max-width: 9em; margin-bottom: auto; font: 700 clamp(46px, 5.2vw, 100px)/.92 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; letter-spacing: -.01em; text-wrap: balance; transition: opacity .3s; }
+#front-title { max-width: 9em; margin-bottom: auto; font: 700 clamp(46px, 5vw, 100px)/.92 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; letter-spacing: -.01em; text-wrap: balance; transition: opacity .3s; }
 #front.aboard #front-title { opacity: 0; } /* from a drone, what matters is ahead */
 /* So that it can be read whatever flies behind. */
 #front::before { content: ""; position: absolute; z-index: -1; inset: auto auto 0 0; width: min(1000px, 100%); height: min(440px, 70%); background: radial-gradient(100% 100% at 0 100%, rgb(13 16 15 / .86) 50%, transparent); }
-#story { max-width: 30.5em; padding-top: 12px; font-variant-numeric: tabular-nums; }
+#story { max-width: 29.5em; padding-top: 12px; font-variant-numeric: tabular-nums; }
 #front-when { color: var(--soft); }
 #front-what { min-height: 2.5em; font-size: 22px; line-height: 1.25; text-wrap: pretty; }
 #front-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding-top: 14px; }
 #front-actions .quiet { margin: 0; border-width: 1px; font-size: 19px; }
-#fly-it { min-height: 68px; min-width: 268px; padding-inline: 32px; font-size: 25px; }
+#fly-it { min-height: 68px; padding-inline: 32px; font-size: 25px; }
 #race-go, #ride { min-height: 60px; padding-inline: 24px; font-size: 21px; font-weight: 700; }
 #front-play { padding-inline: 10px; }
 #lab[inert] #front-actions { opacity: .45; }
@@ -219,7 +219,7 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
   #story { max-width: 21em; padding-top: 6px; }
   #front-what { min-height: 3.75em; font-size: 17px; }
   #front-actions { flex-wrap: nowrap; gap: 14px; padding-top: 6px; }
-  #fly-it, #race-go, #ride { flex: none; min-width: 0; min-height: 44px; padding-inline: 14px; font-size: 16px; }
+  #fly-it, #race-go, #ride { flex: none; min-height: 44px; padding-inline: 14px; font-size: 16px; }
   #front-actions .quiet { font-size: 15px; }
   #to-lab { bottom: 6px; min-height: 44px; padding-inline: 16px; font-size: 16px; }
   #strip-key { padding: 8px 230px 4px 0; font-size: 12px; }

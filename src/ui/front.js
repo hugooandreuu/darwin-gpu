@@ -225,9 +225,9 @@ export class Front {
       return { top: top + scrollY - h / 2 - EDGE / 2, right: right - w / 2 + EDGE, bottom: bottom + scrollY - h / 2 + EDGE / 2 };
     });
     const part = { left: EDGE - w / 2, top: head.bottom, right: w / 2 - EDGE };
-    const texts = [title, { ...actions, top: story.top, right: Math.max(story.right, actions.right) }];
+    const texts = [title, story, actions];
     // On board there is no title: above the story or beside it, whichever has more room.
-    const rooms = { far: { ...part, bottom: key.top }, texts, near: [{ ...part, bottom: story.top }, { ...part, left: texts[1].right, bottom: key.top }] };
+    const rooms = { far: { ...part, bottom: key.top }, texts, near: [{ ...part, bottom: story.top }, { ...part, left: Math.max(story.right, actions.right), bottom: key.top }] };
     if (JSON.stringify(rooms) !== JSON.stringify(this.rooms)) this.rooms = rooms;
   }
 
