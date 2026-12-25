@@ -134,7 +134,7 @@ export class Race {
     } catch (error) {
       if (!(error instanceof LinkError)) throw error;
       this.forget();
-      this.notice = { unknownVersion: 'raceVersion', mismatch: 'raceMismatch' }[error.code] ?? 'raceDamaged';
+      this.notice = { unknownVersion: 'raceVersion', mismatch: 'raceMismatch' }[error.message] ?? 'raceDamaged';
       return this.changed();
     }
     this.notice = null;

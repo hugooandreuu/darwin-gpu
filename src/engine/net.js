@@ -34,7 +34,7 @@ export function forward(shape, weights, input) {
   return { hidden: h, output: out };
 }
 
-const FORMAT = 'darwin-gpu/net@1';
+export const FORMAT = 'darwin-gpu/net@1';
 /** Mutations stop here and files with more are refused. Evolved weights stay around 10; huge ones overflow, and then every machine answers differently. */
 export const LARGEST = 1000;
 

@@ -8,9 +8,9 @@ import { LAP } from './duel.js';
 export const TIME = 3000; // steps that a person has to complete the lap: twice as many as a drone
 export const ROUND = { turn: 0.4, climb: 0, push: -1 }; // what it does by itself once the lap is over: a slow turn
 const WAIT = 25; // steps that a crash costs, besides going back to the last ring
-const DT = 0.02;
-const G = 9.81;
-const DRAG = 0.35;
+export const DT = 0.02; // seconds of a step
+export const G = 9.81;
+export const DRAG = 0.35;
 const RATES = [5, 3, 5]; // rad/s of a full order to pitch, yaw and roll
 const CRUISE = 4.2; // m/s with no order to go faster or slower
 const [SLOW, FAST] = [1.2, 8];
@@ -32,7 +32,7 @@ function hash(a) {
 }
 const unit = (h) => (h >>> 8) / 16777216;
 
-/** The rings of a circuit, as in envs/drone.js: {at: centre, axis: direction in which it is crossed}. test/gpu compares them. */
+/** The rings of a circuit, as in envs/drone.js: {at: centre, axis: direction in which it is crossed}. */
 export function circuit(course) {
   const places = Array.from({ length: LAP }, (_, k) => {
     const r = hash(course ^ hash(k + 0x9e3779b9));
@@ -50,9 +50,9 @@ export function circuit(course) {
 
 // ── The autopilot ───────────────────────────────────────────────────────────
 
-const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const unitOf = (a) => a.map((v) => v / (Math.hypot(...a) || 1));
+export const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+export const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+export const unitOf = (a) => a.map((v) => v / Math.hypot(...a));
 const clamp = (v, low, high) => Math.min(Math.max(v, low), high);
 /** A vector turned by a quaternion [x, y, z, w]. */
 export function turned([x, y, z, w], v) {
@@ -182,7 +182,7 @@ export class Pilot {
     const raw = this.start.slice(0);
     run.crashes++;
     this.fell = this.step;
-    if (run.rings && run.rings < LAP) {
+    if (run.rings) {
       const [{ at: from, axis }, { at: to }] = [rings[run.rings - 1], rings[run.rings]];
       const place = from.map((v, k) => v + axis[k] * 0.4);
       const half = Math.atan2(to[0] - place[0], to[2] - place[2]) / 2;

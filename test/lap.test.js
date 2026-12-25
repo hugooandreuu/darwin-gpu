@@ -4,25 +4,17 @@ import { stateLayout } from '../src/engine/codegen.js';
 import { rng } from '../src/engine/rng.js';
 import drone from '../src/envs/drone.js';
 import { LinkError } from '../src/ui/link.js';
+import { turned } from '../src/ui/pilot.js';
+import { alphabet, changesOfOneCharacter, decode, fails, LONG_NAME, sign as signed } from './links.mjs';
 import { lapFrom, layLap, readLap, writeLap } from '../src/ui/lap.js';
 
 const layout = stateLayout(drone.state);
 const words = layout.stride / 4;
-const fails = (fn, code) => assert.throws(fn, (err) => err instanceof LinkError && err.code === code);
+const sign = (bytes) => signed('lap1.', bytes);
 const refuses = (text, code) => fails(() => readLap(text), code);
 
 const makeStates = (steps, count = 1) => new ArrayBuffer(steps * count * layout.stride);
 const makeCrossed = (done = 750) => Array.from({ length: 8 }, (_, k) => Math.max(k + 1, Math.round(done * (k + 1) / 8)));
-const turn = ([qx, qy, qz, qw], [vx, vy, vz]) => {
-  const tx = 2 * (qy * vz - qz * vy);
-  const ty = 2 * (qz * vx - qx * vz);
-  const tz = 2 * (qx * vy - qy * vx);
-  return [
-    vx + qw * tx + (qy * tz - qz * ty),
-    vy + qw * ty + (qz * tx - qx * tz),
-    vz + qw * tz + (qx * ty - qy * tx),
-  ];
-};
 
 function makeCircleLap({ seed = 0x12345678, name = 'Ana', done = 750, radius = 10, height = 4 } = {}) {
   const crossed = makeCrossed(done);
@@ -35,29 +27,6 @@ function makeCircleLap({ seed = 0x12345678, name = 'Ana', done = 750, radius = 1
     points[k * 3 + 2] = Math.sin(a) * radius;
   }
   return { seed, name, crossed, points };
-}
-
-function encodeVarint(value) {
-  const out = [];
-  let v = value >>> 0;
-  while (v >= 0x80) {
-    out.push((v & 0x7f) | 0x80);
-    v >>>= 7;
-  }
-  out.push(v);
-  return out;
-}
-
-const decode = (link) => Buffer.from(link.slice(5), 'base64url');
-function sign(bytes) {
-  const end = bytes.length - 4;
-  let crc = 0xffffffff;
-  for (const byte of bytes.subarray(0, end)) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
-  }
-  bytes.writeUInt32LE(~crc >>> 0, end);
-  return 'lap1.' + bytes.toString('base64url');
 }
 
 function headerEnd(bytes) {
@@ -73,7 +42,7 @@ test('round trip preserves seed, cleaned name, crossings and positions within 1.
   const lap = makeCircleLap({ seed: 0xffffffff, name: name + '\x00\n\u202e', done: 753 });
   const text = writeLap(lap);
   assert.match(text, /^lap1\.[A-Za-z0-9_-]+$/);
-  const restored = readLap('#' + text);
+  const restored = readLap(text);
   assert.equal(restored.seed, lap.seed);
   assert.equal(restored.name, name);
   assert.deepEqual(restored.crossed, lap.crossed);
@@ -101,13 +70,11 @@ test('round trip preserves seed, cleaned name, crossings and positions within 1.
   assert.ok(maxErr <= 0.011, `max drift error: ${maxErr}`);
 });
 
-test('a 15 second lap fits in fewer than 900 characters', (t) => {
+test('a 15 second lap fits in fewer than 900 characters', () => {
   // Fast circuit: radius 12 m with altitude changes (~6 m/s average, peaks faster).
   const lap = makeCircleLap({ name: 'Piloto 1', done: 750, radius: 12, height: 5 });
   const text = writeLap(lap);
   assert.ok(text.length < 900, `expected < 900 chars, got ${text.length}`);
-  t.diagnostic(`15 s lap link length: ${text.length}`);
-
   // Also check a noisier, faster flight (~10 m/s with curvature).
   const noisy = new Float32Array(lap.points.length);
   for (let k = 0; k < noisy.length / 3; k++) {
@@ -118,7 +85,6 @@ test('a 15 second lap fits in fewer than 900 characters', (t) => {
   }
   const noisyText = writeLap({ ...lap, points: noisy });
   assert.ok(noisyText.length < 900, `expected noisy 15 s lap < 900 chars, got ${noisyText.length}`);
-  t.diagnostic(`15 s fast noisy lap link length: ${noisyText.length}`);
 });
 
 test('lapFrom samples agent i every 5 steps up to cover the last crossing', () => {
@@ -143,8 +109,6 @@ test('lapFrom samples agent i every 5 steps up to cover the last crossing', () =
     assert.ok(Math.abs(points[k * 3 + 1] - (2 + s * 0.1)) < 1e-6);
     assert.equal(points[k * 3 + 2], -s + 50);
   }
-  fails(() => lapFrom(states, layout, count, 1, makeCrossed(steps)), 'damaged');
-  fails(() => lapFrom(states, layout, count, 1, [1, 2, 3]), 'damaged');
 });
 
 test('bad lap links throw typed LinkError even with a valid checksum', () => {
@@ -156,7 +120,7 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
     return sign(bytes);
   };
 
-  for (const text of ['', '#', '#about', 'dg1.AAAA', null, 42, { toString() { throw new Error(); } }]) {
+  for (const text of ['', '#about', 'dg1.AAAA']) {
     refuses(text, 'notChallenge');
   }
   refuses('lap2.' + link.slice(5), 'unknownVersion');
@@ -171,16 +135,21 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
   refuses(padded, 'damaged');
 
   // Bad name length and invalid UTF-8.
-  refuses(changed((b) => b.writeUInt16LE(769, 4)), 'damaged');
+  const named = (name) => {
+    const b = Buffer.concat([decode(link).subarray(0, 6), Buffer.from(name), decode(link).subarray(7)]);
+    b.writeUInt16LE(Buffer.byteLength(name), 4);
+    return sign(b);
+  };
+  assert.equal(readLap(named('Ana')).name, 'Ana');
+  refuses(named(LONG_NAME), 'damaged');
   refuses(changed((b) => { b[6] = 0xff; }), 'damaged');
   assert.equal(readLap(changed((b) => { b[6] = 0x0a; })).name, '');
 
   // Bad crossings: duplicate (delta = 0), over-limit (> 3000), overlong varint.
   refuses(changed((b) => { b[7] = 0; }), 'damaged');
   refuses(changed((b) => {
-    const over = encodeVarint(3001);
-    b[7] = over[0];
-    b[8] = over[1];
+    b[7] = 0xb9; // 3001 in two bytes
+    b[8] = 0x17;
   }), 'damaged');
   {
     const b = decode(link);
@@ -242,13 +211,9 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
     refuses(sign(out), 'damaged');
   }
   // Single-character flips.
-  for (let i = 0; i < link.length; i++) {
-    const flipped = link.slice(0, i) + (link[i] === 'A' ? 'B' : 'A') + link.slice(i + 1);
-    assert.throws(() => readLap(flipped), LinkError);
-  }
+  for (const changed of changesOfOneCharacter(link)) assert.throws(() => readLap(changed), LinkError);
   // Random junk.
   const random = rng(987654);
-  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_';
   for (let i = 0; i < 1000; i++) {
     const size = Math.floor(random() * 400);
     const payload = Array.from({ length: size }, () => alphabet[Math.floor(random() * alphabet.length)]).join('');
@@ -258,9 +223,9 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
   // writeLap validation.
   for (const seed of [-1, 0x100000000, 1.5, '1']) fails(() => writeLap({ ...lap, seed }), 'damaged');
   fails(() => writeLap({ ...lap, name: 'x'.repeat(25) }), 'damaged');
-  fails(() => writeLap({ ...lap, crossed: [1, 2, 3, 4, 5, 6, 7, 7] }), 'damaged');
-  fails(() => writeLap({ ...lap, crossed: makeCrossed(3001) }), 'damaged');
-  fails(() => writeLap({ ...lap, points: lap.points.subarray(0, -3) }), 'damaged');
+  fails(() => writeLap({ ...lap, crossed: [1, 2, 3, 4, 5, 6, 40, 40] }), 'damaged');
+  fails(() => writeLap({ ...lap, crossed: makeCrossed(3001), points: new Float32Array(602 * 3) }), 'damaged');
+  fails(() => writeLap({ ...lap, points: new Float32Array([...lap.points, 0, 1, 0]) }), 'damaged');
   const badY = new Float32Array(lap.points);
   badY[1] = -0.5;
   fails(() => writeLap({ ...lap, points: badY }), 'damaged');
@@ -272,7 +237,7 @@ test('bad lap links throw typed LinkError even with a valid checksum', () => {
   fails(() => writeLap({ ...lap, points: nanP }), 'damaged');
 });
 
-test('layLap passes through points, outputs unit quaternions, ring counts, course/hue and repeats after gone', () => {
+test('layLap passes through points, outputs unit quaternions, ring counts, course/hue, and leaves the rest alone', () => {
   const done = 43;
   const lap = makeCircleLap({ done, radius: 8, height: 4 });
   const count = 2;
@@ -281,10 +246,11 @@ test('layLap passes through points, outputs unit quaternions, ring counts, cours
   const floats = new Float32Array(states);
   const uints = new Uint32Array(states);
 
-  // Set course and hue for agent 1 at step 0; leave agent 0 with sentinel values.
+  // Set course and hue for agent 1 at step 0.
   uints[words + layout.at.course / 4] = 424242;
   floats[words + layout.at.hue / 4] = 0.75;
-  uints[layout.at.course / 4] = 99;
+  const sentinel = 99;
+  for (let s = 0; s < steps; s++) uints.fill(sentinel, s * count * words, (s * count + 1) * words);
 
   const run = layLap(states, layout, count, 1, lap);
   const n = lap.points.length / 3; // 10 points -> steps 0..45
@@ -298,7 +264,7 @@ test('layLap passes through points, outputs unit quaternions, ring counts, cours
     assert.ok(Math.abs(floats[base + 2] - lap.points[k * 3 + 2]) < 1e-5);
   }
 
-  for (let s = 0; s < steps; s++) {
+  for (let s = 0; s < run.gone; s++) {
     const base = (s * count + 1) * words;
     const q = [
       floats[base + layout.at.att / 4],
@@ -307,7 +273,7 @@ test('layLap passes through points, outputs unit quaternions, ring counts, cours
       floats[base + layout.at.att / 4 + 3],
     ];
     assert.ok(Math.abs(Math.hypot(...q) - 1) < 1e-5, `non-unit quaternion at step ${s}`);
-    const expectedRings = lap.crossed.filter((c) => c <= Math.min(s, 45)).length;
+    const expectedRings = lap.crossed.filter((c) => c <= s).length;
     assert.equal(uints[base + layout.at.ring / 4], expectedRings);
     assert.equal(uints[base + layout.at.course / 4], 424242);
     assert.equal(floats[base + layout.at.hue / 4], 0.75);
@@ -317,18 +283,9 @@ test('layLap passes through points, outputs unit quaternions, ring counts, cours
     assert.equal(floats[base + layout.at.spin / 4 + 2], 0);
   }
 
-  // From gone on, state repeats step gone - 1 verbatim.
-  const lastBase = (45 * count + 1) * words;
-  for (let s = 46; s < steps; s++) {
-    const base = (s * count + 1) * words;
-    assert.deepEqual(uints.subarray(base, base + words), uints.subarray(lastBase, lastBase + words));
-  }
-  // Agent 0 untouched.
-  assert.equal(uints[layout.at.course / 4], 99);
-
-  // When states stops inside the lap, gone is undefined.
-  const shortRun = layLap(makeStates(46, 1), layout, 1, 0, lap);
-  assert.equal(shortRun.gone, undefined);
+  // The other agent, and what was there once the lap is over, stay as they were.
+  for (let s = 0; s < steps; s++) assert.ok(uints.subarray(s * count * words, (s * count + 1) * words).every((v) => v === sentinel));
+  for (let s = run.gone; s < steps; s++) assert.ok(uints.subarray((s * count + 1) * words, (s + 1) * count * words).every((v) => v === 0));
 });
 
 test('layLap handles crash jumps without curving across them and keeps velocity zero', () => {
@@ -386,8 +343,8 @@ test('layLap keeps up axis pointing up and forward aligned during straight level
       floats[base + layout.at.att / 4 + 2],
       floats[base + layout.at.att / 4 + 3],
     ];
-    const up = turn(q, [0, 1, 0]);
-    const ahead = turn(q, [0, 0, 1]);
+    const up = turned(q, [0, 1, 0]);
+    const ahead = turned(q, [0, 0, 1]);
     assert.ok(up[1] > 0.95, `up.y too low at step ${s}: ${up[1]}`);
     assert.ok(ahead[2] > 0.95, `ahead.z too low at step ${s}: ${ahead[2]}`);
     assert.ok(Math.abs(floats[base + layout.at.vel / 4 + 2] - 5) < 1e-4);

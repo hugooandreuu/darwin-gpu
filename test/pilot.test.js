@@ -75,5 +75,4 @@ test('someone who only points at the next ring completes the lap', () => {
     if (k === rings.length) times.push(step);
   }
   assert.ok(times.length >= 36, `${times.length} of 40 circuits`);
-  console.log(`# ${times.length} of 40, ${(times.reduce((a, b) => a + b) / times.length / 50).toFixed(1)} s`);
 });
