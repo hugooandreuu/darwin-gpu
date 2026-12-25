@@ -16,7 +16,7 @@ Thousands of little simulated drones learn to fly through rings, by trial and er
 
 ![A swarm of thousands of drones flying through a circuit of rings](docs/swarm.webp)
 
-![The front page: the swarm, the number of drones still flying and the history of generations](docs/drone.png)
+![The front page: the swarm, the button to fly one yourself and the history of generations](docs/drone.png)
 
 ## The race and the challenge
 
