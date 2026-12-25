@@ -147,17 +147,17 @@ try {
         check(totals.every((v, i) => v === totals[i % terms]), `${env.id}: identical brains scored differently`);
       }
 
-      if (once) {
-        // The largest weights that a file may bring still give an answer.
-        lab.sim.setWeights(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
-        check((await lab.inspect(5)).gpuOutput.every((v) => Math.abs(v) <= 1), `${env.id}: large weights overflow`);
-        // And the page can read again what it saves after evolving them.
-        lab.startFrom(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
-        await lab.tick(1e9);
-        const grown = new Float32Array(await lab.sim.read(lab.sim.weights));
-        check(grown.every((w) => Math.abs(w) <= 1000), `${env.id}: evolving makes weights that no file may bring`);
-        fromJSON(JSON.parse(JSON.stringify(lab.export(await lab.champion()))));
+      // The largest weights that a file may bring still give an answer.
+      lab.sim.setWeights(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
+      check((await lab.inspect(5)).gpuOutput.every((v) => Math.abs(v) <= 1), `${env.id}: large weights overflow`);
+      // And the page can read again what it saves after evolving them.
+      lab.startFrom(Float32Array.from(brain, (w) => Math.sign(w) * 1000));
+      await lab.tick(1e9);
+      const grown = new Float32Array(await lab.sim.read(lab.sim.weights));
+      check(grown.every((w) => Math.abs(w) <= 1000), `${env.id}: evolving makes weights that no file may bring`);
+      fromJSON(JSON.parse(JSON.stringify(lab.export(await lab.champion()))));
 
+      if (once) {
         // Overlapping calls: only one closes the generation, and a restart cancels it.
         lab.restart();
         const both = await Promise.all([lab.tick(1e9), lab.tick(1e9)]);
