@@ -696,6 +696,17 @@ async function pilot() {
   await press('m', 77, 'KeyM');
   const kept = () => js(`JSON.parse(localStorage.getItem('darwin-gpu'))`);
   check((await kept()).muted === true && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
+  for (const width of [390, 320]) {
+    await size(width, 640, true);
+    await sleep(300);
+    const [end, start] = await js(`[document.querySelector('#race-speed').getBoundingClientRect().right, document.querySelector('#race-leave').getBoundingClientRect().left]`);
+    check(end > 100 && end < start && (await fits()), `pilot: at ${width} the buttons leave room for the speed (${Math.round(end)} < ${Math.round(start)})`);
+    if (width === 320) await shot('muted-320x640');
+  }
+  await laptop();
+  await click('#language');
+  check((await focused()) === 'race' && (await text('#race-title')) === 'Fly one yourself', `pilot: after changing the language, Space is still to fly (${await focused()}, ${await text('#race-title')})`);
+  await click('#language');
   await press('m', 77, 'KeyM');
   check((await kept()).muted === false && (await text('#race-sound')) === 'Silenciar', 'pilot: and on again');
   await until('window.flier.run.rings >= 3', 30);

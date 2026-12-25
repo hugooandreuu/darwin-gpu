@@ -293,7 +293,11 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
   #race-board { grid-template-columns: auto minmax(0, 1fr) auto minmax(5.6em, auto); gap: 4px 8px; width: 100%; font-size: 14px; }
   .pips { gap: 4px; }
   .pips i { width: 8px; height: 8px; }
+  #race-top > div:first-child { gap: 10px; }
   #race-tools { position: absolute; top: -2px; right: 0; }
+  #race-top #race-tools { align-items: center; gap: 12px; }
+  #race-tools button { font-size: 15px; line-height: 1.15; }
+  #race-sound { width: min-content; white-space: normal; text-align: right; } /* in two lines, or it covers the speed */
   #race-speed { font-size: 18px; }
   #race-about { font-size: 14px; }
   #race-split { top: 200px; left: 50%; }

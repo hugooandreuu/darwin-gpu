@@ -169,7 +169,7 @@ export class Pilot {
       if (whole[this.at.course / 4] !== this.course) this.#again();
       else {
         this.#keep(raw);
-        if (this.over && !run.done) return;
+        if (this.step > TIME && !run.done) continue; // too late: it goes on for the picture, but no ring counts
         for (const rings = Math.min(whole[this.at.ring / 4], LAP); run.rings < rings; run.rings++) run.crossed.push(this.step);
         if (run.rings === LAP) run.done ||= this.step;
       }

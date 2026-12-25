@@ -1,9 +1,13 @@
 // What stays between visits, and only in this browser: the best laps flown by hand, the circuits won in a row, and whether there is sound.
-import { hash } from './pilot.js';
+import { LAP } from './duel.js';
+import { TIME, hash } from './pilot.js';
 
 const PLACE = 'darwin-gpu';
 const KEPT = 200; // circuits
 const DAY = 86400000; // ms
+
+const isSeed = (seed) => Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff;
+const isLap = (crossed) => Array.isArray(crossed) && crossed.length === LAP && crossed.every((step, k) => Number.isInteger(step) && step > (crossed[k - 1] ?? 0) && step <= TIME);
 
 /** The circuit of today: the same one for everybody, and another one at midnight UTC. */
 export const daily = (now = Date.now()) => hash(Math.floor(now / DAY));
@@ -16,9 +20,9 @@ export class Records {
     try {
       kept = JSON.parse(storage().getItem(PLACE));
     } catch {} // not allowed, or not ours
-    const laps = Array.isArray(kept?.laps) ? kept.laps.filter((lap) => Array.isArray(lap?.[1]) && lap[1].every(Number.isInteger)) : [];
+    const laps = Array.isArray(kept?.laps) ? kept.laps.filter((lap) => Array.isArray(lap) && isSeed(lap[0]) && isLap(lap[1])).slice(-KEPT) : [];
     this.laps = new Map(laps); // circuit → step at which each ring was crossed in the best lap
-    this.won = Array.isArray(kept?.won) ? kept.won : []; // circuits won since the last defeat
+    this.won = Array.isArray(kept?.won) ? [...new Set(kept.won.filter(isSeed))] : []; // circuits won since the last defeat
     this.muted = kept?.muted === true;
   }
 

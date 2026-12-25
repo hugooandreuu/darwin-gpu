@@ -33,14 +33,14 @@ test('there are ties', () => {
   bothWays(run({ out: 300, rings: 3 }), run({ out: 900, rings: 3 }), { winner: null, how: 'further', gap: 0 });
 });
 test('a run is over at the finish, at the crash or when time runs out', () => {
-  assert.deepEqual([run({ done: 700 }), run({ out: 30 }), run()].map(over), [700, 30, LIMIT]);
+  assert.deepEqual([run({ done: 700 }), run({ out: 30 }), run()].map((r) => over(r, LIMIT)), [700, 30, LIMIT]);
 });
 
 test('the race hurries for whoever comes far behind, and only until it gets there', () => {
   const runs = [run({ done: 700, rings: 8 }), run({ done: 1250, rings: 8 })];
-  assert.deepEqual([0, 699, 1099, 1100, 1249, 1250, 1400].map((at) => haste(runs, at)), [1, 1, 1, 4, 4, 1, 1]);
-  assert.equal(haste([run({ done: 700 }), run({ done: 900 })], 899), 1);
-  assert.equal(haste([run({ out: 90 }), run()], 1400), 1); // nobody has arrived yet
+  assert.deepEqual([0, 699, 1099, 1100, 1249, 1250, 1400].map((at) => haste(runs, at, LIMIT)), [1, 1, 1, 4, 4, 1, 1]);
+  assert.equal(haste([run({ done: 700 }), run({ done: 900 })], 899, LIMIT), 1);
+  assert.equal(haste([run({ out: 90 }), run()], 1400, LIMIT), 1); // nobody has arrived yet
 });
 
 test('what each one did is read from the track, and a crash ends it', () => {
@@ -52,8 +52,9 @@ test('what each one did is read from the track, and a crash ends it', () => {
     put(s, 0, 'course', 7), put(s, 0, 'ring', Math.min(Math.floor(s / 5), LAP + 1));
     put(s, 1, 'course', s < 33 ? 7 : 99), put(s, 1, 'ring', s < 33 ? Math.floor(s / 10) : 0);
   }
-  assert.deepEqual(follow(words.buffer, layout, 2, 0), { done: 40, out: 0, rings: 8, crossed: [5, 10, 15, 20, 25, 30, 35, 40] });
-  assert.deepEqual(follow(words.buffer, layout, 2, 1), { done: 0, out: 33, rings: 3, crossed: [10, 20, 30], gone: 33 });
+  assert.deepEqual(follow(words.buffer, layout, 2, 0, LIMIT), { done: 40, out: 0, rings: 8, crossed: [5, 10, 15, 20, 25, 30, 35, 40] });
+  assert.deepEqual(follow(words.buffer, layout, 2, 1, LIMIT), { done: 0, out: 33, rings: 3, crossed: [10, 20, 30], gone: 33 });
+  assert.deepEqual(follow(words.buffer, layout, 2, 0, 39), { done: 0, out: 0, rings: 7, crossed: [5, 10, 15, 20, 25, 30, 35] }); // one step too late
 });
 
 test('a brain with fewer senses, actions and neurons answers the same once it is widened', () => {

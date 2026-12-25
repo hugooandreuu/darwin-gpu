@@ -101,7 +101,7 @@ export class Controls {
     on(window, 'keydown', (e) => this.#onKeyDown(e));
     on(window, 'keyup', (e) => this.#keys.delete(e.code));
     on(window, 'blur', () => this.#releaseAll());
-    on(document, 'visibilitychange', () => document.hidden && this.#releaseKeys());
+    on(document, 'visibilitychange', () => document.hidden && this.#releaseAll());
     on(window, 'pointermove', (e) => this.#onMouseMove(e));
     on(window, 'pointerdown', (e) => this.#onMouseDown(e));
     on(window, 'pointerup', (e) => this.#onMouseUp(e));
@@ -120,9 +120,6 @@ export class Controls {
     this.#mousePos = null;
     this.#mouseTravel = 0;
     this.#keyed = false;
-    this.#stickId = null;
-    this.#boostIds.clear();
-    this.stick = null;
     this.#padActive = false;
   }
 
@@ -146,14 +143,13 @@ export class Controls {
     this.#say(next);
   }
 
-  #releaseKeys() {
+  #releaseAll() {
     this.#keys.clear();
     this.#keyState = { turn: 0, climb: 0, push: 0 };
-  }
-
-  #releaseAll() {
-    this.#releaseKeys();
     this.#mouseButtons = 0;
+    this.#stickId = null;
+    this.#boostIds.clear();
+    this.stick = null;
   }
 
   #onKeyDown(e) {

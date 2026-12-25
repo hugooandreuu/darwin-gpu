@@ -6,7 +6,7 @@ import { Renderer } from '../render/renderer.js';
 import { between, orbit, project, within } from '../render/space.js';
 import { Controls } from './controls.js';
 import { $, calm, copy, el } from './dom.js';
-import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, haste, judge, over, stretch } from './duel.js';
+import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, haste, judge, over } from './duel.js';
 import { SECOND } from './front.js';
 import { GENERATIONS, HOUSE } from './house.js';
 import { local, t } from './i18n.js';
@@ -190,9 +190,9 @@ export class Race {
     $(phase === 'challenge' ? 'race-title' : flown ? 'race' : 'race-leave').focus({ preventScroll: true });
     const device = await this.device;
     const wanted = () => mine === this.asked; // nothing else was asked meanwhile
-    let flight = kept ?? (wanted() && (await fly(device, drone, [brain, foe.brain ?? brain], this.seed, wanted)));
+    const limit = flown || foe.lap ? TIME : LIMIT; // a lap by hand has more time, and then so does whoever flies against it
+    const flight = kept ?? (wanted() && (await fly(device, drone, [brain, foe.brain ?? brain], this.seed, limit, wanted)));
     if (!flight || !wanted()) return;
-    if (!kept && (flown || foe.lap)) flight = stretch(flight, TIME + 2 * SECOND);
     if (!kept && foe.lap) flight.runs[RIVAL] = layLap(flight.states, flight.layout, flight.count, RIVAL, foe);
     const pilot = flown ? await Pilot.create(device, drone, flight, MINE, this.seed) : null;
     if (!wanted()) return pilot?.destroy();
@@ -206,7 +206,7 @@ export class Race {
     // Until they move, the camera looks where the first second takes them.
     const [from, to] = [0, SECOND].map((step) => new Float32Array(flight.states, step * size + flight.layout.at.pos, 3));
     this.heading = Math.atan2(from[0] - to[0], from[2] - to[2]);
-    this.finish = pilot ? Infinity : Math.max(...this.#racing.map(over)); // whoever flies by hand has not flown yet
+    this.finish = pilot ? Infinity : Math.max(...this.#racing.map((run) => over(run, limit))); // whoever flies by hand has not flown yet
     this.end = this.finish + AFTERWARDS;
     if (phase === 'ready') Object.assign(this, { phase: 'countdown', left: COUNTDOWN[0] * COUNTDOWN[1] });
     else if (calm.matches) this.at = Math.min(STILL, (flight.runs[RIVAL].gone ?? Infinity) - 1); // or just before it crashes
@@ -226,6 +226,7 @@ export class Race {
     if (!this.on) return;
     const back = !this.flown && this.phase !== 'challenge' && this.ready ? 'race-go' : 'fly-it';
     this.#land();
+    this.sound.stop();
     this.renderer?.destroy();
     this.world?.buffers.state.destroy();
     Object.assign(this, { on: false, phase: null, flown: false, flight: null, renderer: null, world: null });
@@ -276,7 +277,7 @@ export class Race {
   }
 
   #haste() {
-    return this.flown ? 1 : haste(this.#racing, this.at);
+    return this.flown ? 1 : haste(this.#racing, this.at, this.flight.limit);
   }
 
   /** Puts both drones where they are now, between two steps, and says where that is: null for whoever is out. */
@@ -421,7 +422,7 @@ export class Race {
     if (this.phase === 'challenge') return RIVAL;
     if (this.at >= this.finish) return this.#result().winner;
     if (!this.#rings(MINE) && !this.#rings(RIVAL)) return null;
-    const [a, b] = [MINE, RIVAL].map((i) => (this.#is(i, 'out') ? -1 : this.#rings(i)));
+    const [a, b] = [MINE, RIVAL].map((i) => (!this.flown && this.#is(i, 'out') ? -1 : this.#rings(i)));
     if (a !== b) return a > b ? MINE : RIVAL;
     const at = [MINE, RIVAL].map((i) => this.flight.runs[i].crossed[a - 1]);
     return at[RIVAL] < at[MINE] ? RIVAL : MINE;
@@ -439,8 +440,8 @@ export class Race {
     const { records, seed, foe } = this;
     const { done, crossed } = this.flight.runs[MINE];
     const best = records.laps.get(seed)?.at(-1);
-    if (best && done && done < best) this.told.push(['flyRecord', { s: seconds(best - done) }]);
-    else if (best && done !== best) this.told.push(['flyBest', { s: seconds(best) }]);
+    if (best && done && done < best) this.told.push(['flyRecord', { steps: best - done }]);
+    else if (best && done !== best) this.told.push(['flyBest', { steps: best }]);
     if (done) records.lap(seed, crossed);
     const { winner } = this.#result();
     this.sound.end(winner === MINE);
@@ -556,13 +557,15 @@ export class Race {
     $('race-about').textContent = !flown ? '' : [this.seed === daily() && t('flyDay'), foe.house && streak > 0 && t('flyStreakNow', { n: streak })].filter(Boolean).join(' ');
     $('race-about').hidden = !$('race-about').textContent;
     $('race-other').textContent = t(flown && winner === MINE ? 'flyNext' : 'raceOther');
-    for (const id of ['race-again', 'race-other']) $(id).hidden = !finished;
+    $('race-again').hidden = !finished;
+    $('race-other').hidden = !finished || !!foe.lap; // a lap by hand is only of its circuit
     $('race-invite').hidden = !finished || !$('race-form').hidden || (flown && !flight.runs[MINE].done); // without a lap, there is nothing to send
     $('race-back').hidden = !challenge && !flown;
     $('race-train').hidden = flown;
     $('race-fly').hidden = !challenge && flown && !foe.own && !this.ready;
     $('race-fly').textContent = challenge ? t('flyIt') : foe.own ? t(this.rival.house ? 'flyAgainstHouse' : this.rival.name ? 'flyAgainst' : 'flyAgainstNobody', { name: this.rival.name }) : t('flyAgainstOwn');
     $('race-carries').textContent = t(flown ? 'flyCarries' : 'raceMayDiffer');
+    if (!challenge && !finished) $('race-title').textContent = t(flown ? 'flyIt' : 'raceGo'); // not on screen, but it names all this
     if (challenge) {
       $('race-title').textContent = foe.name ? t('raceChallenge', { name: foe.name }) : t('raceChallengeNobody');
       const run = flight?.runs[RIVAL];
@@ -578,7 +581,7 @@ export class Race {
     }
     // One main thing to do, and it goes first: to fly, the next circuit after winning, to pass it on, or to try again or train more after losing.
     const lost = winner === RIVAL;
-    const main = !$('race-form').hidden ? 'race-copy' : challenge ? 'race-fly' : flown ? (winner === MINE ? 'race-other' : 'race-again') : lost ? 'race-train' : 'race-invite';
+    const main = !$('race-form').hidden ? 'race-copy' : challenge ? 'race-fly' : flown ? (winner !== MINE ? 'race-again' : foe.lap ? 'race-invite' : 'race-other') : lost ? 'race-train' : 'race-invite';
     for (const id of ['race-fly', 'race-again', 'race-other', 'race-train', 'race-invite', 'race-copy']) $(id).className = id === main ? 'main' : id === 'race-copy' ? '' : 'quiet';
     if (main !== 'race-copy' && $('race-actions').firstElementChild !== $(main)) $('race-actions').prepend($(main));
     if (this.flight) this.#tell();
@@ -587,11 +590,11 @@ export class Race {
   #why(winner, how, gap) {
     const { runs } = this.flight;
     const [first, second] = winner === RIVAL ? [runs[RIVAL], runs[MINE]] : runs;
-    const values = { gap: seconds(gap), a: seconds(first.done), b: seconds(second.done), r: first.rings, q: second.rings, limit: (this.flown ? TIME : LIMIT) / SECOND };
+    const values = { gap: seconds(gap), a: seconds(first.done), b: seconds(second.done), r: first.rings, q: second.rings, limit: this.flight.limit / SECOND };
     if (this.flown) {
       const { crashes } = runs[MINE];
       const text = winner === null ? (first.done ? 'raceTieTime' : 'flyTie') : how === 'faster' ? 'raceFaster' : how === 'only' ? (winner === MINE ? 'flyOnlyYou' : 'flyOnlyThem') : 'flyFurther';
-      return [t(text, values), crashes ? t('flyCrashes', { n: crashes }) : '', ...this.told.map(([key, more]) => t(key, more))].filter(Boolean).join(' ');
+      return [t(text, values), crashes ? t('flyCrashes', { n: crashes }) : '', ...this.told.map(([key, { steps, n }]) => t(key, { s: seconds(steps), n }))].filter(Boolean).join(' ');
     }
     const crashed = first.out && second.out;
     if (winner === null) return t(first.done ? 'raceTieTime' : crashed ? 'raceTieCrash' : 'raceTieLimit', values);

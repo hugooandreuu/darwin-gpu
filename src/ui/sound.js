@@ -8,14 +8,25 @@ export class Sound {
   constructor(muted) {
     this.muted = muted;
     // Nothing moves in a hidden page, so the motor would stay on one note.
-    document.addEventListener('visibilitychange', () => (document.hidden ? this.context?.suspend() : this.context?.resume()));
+    document.addEventListener('visibilitychange', () => this.#wake());
+  }
+
+  /** Lets it sound only while it is wanted and the page is on screen. A browser may refuse, and then there is no sound. */
+  #wake() {
+    const { context } = this;
+    (this.wanted && !document.hidden ? context?.resume() : context?.suspend())?.catch(() => {});
   }
 
   /** Call it from a click or a key: before one, browsers allow no sound. */
   start() {
-    if (this.context) return this.context.resume();
-    if (!globalThis.AudioContext) return;
-    const context = (this.context = new AudioContext());
+    this.wanted = true;
+    if (this.context) return this.#wake();
+    try {
+      this.context = new AudioContext();
+    } catch {
+      return; // there is none, or not one more
+    }
+    const { context } = this;
     this.out = new GainNode(context, { gain: this.muted ? 0 : LOUD });
     this.out.connect(context.destination);
     this.motor = new GainNode(context, { gain: 0 });
@@ -23,6 +34,12 @@ export class Sound {
     this.rotors = [0, 9].map((detune) => new OscillatorNode(context, { type: 'sawtooth', frequency: 90, detune }));
     for (const rotor of this.rotors) rotor.connect(filter), rotor.start();
     filter.connect(this.motor).connect(this.out);
+  }
+
+  /** Nobody flies any more. */
+  stop() {
+    this.wanted = false;
+    this.#wake();
   }
 
   mute(muted) {

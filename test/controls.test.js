@@ -247,6 +247,14 @@ test('touch floating stick tracks first finger, boosts with second, and ignores 
   env.area.dispatchEvent(makeEvent('pointerup', { pointerType: 'touch', pointerId: 2 }));
   assert.deepEqual(env.controls.read(0.016), { turn: 0, climb: 1, push: 0 });
 
+  // Leaving the window lets go of everything, and the finger that was down no longer steers.
+  env.area.dispatchEvent(makeEvent('pointerdown', { pointerType: 'touch', pointerId: 2, clientX: 700, clientY: 500 }));
+  window.dispatchEvent(makeEvent('blur'));
+  assert.equal(env.controls.stick, null);
+  env.area.dispatchEvent(makeEvent('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 320, clientY: 300 }));
+  assert.deepEqual(env.controls.read(0.016), { turn: 0, climb: 0, push: 0 });
+  env.area.dispatchEvent(makeEvent('pointerdown', { pointerType: 'touch', pointerId: 1, clientX: 200, clientY: 300 }));
+
   // pointercancel releases stick back to zero.
   env.area.dispatchEvent(makeEvent('pointercancel', { pointerType: 'touch', pointerId: 1 }));
   assert.equal(env.controls.stick, null);

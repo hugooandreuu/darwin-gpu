@@ -465,6 +465,7 @@ let redraw = () => {
 $('language').onclick = () => {
   setLanguage(language === 'es' ? 'en' : 'es');
   redraw();
+  if (race.flown && race.phase !== 'over') $('race').focus({ preventScroll: true }); // Space is to fly, not to press this again
 };
 $('reload').onclick = () => location.reload();
 $('copy').onclick = () => copy(location.href, () => ($('copy').textContent = t('copied')));

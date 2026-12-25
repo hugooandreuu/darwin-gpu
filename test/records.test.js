@@ -56,6 +56,16 @@ test('Without storage, or with something else written in it, it starts empty and
   assert.deepEqual([records.laps.size, records.streak, records.muted], [1, 1, true]);
 });
 
+test('What does not come from a lap is left out, and the rest stays', () => {
+  const storage = memory();
+  const good = lap(800);
+  const laps = [[1, good], [-1, good], ['2', good], [3, good.slice(1)], [4, [...good].reverse()], [5, lap(3001)], [6, []]];
+  storage.setItem('darwin-gpu', JSON.stringify({ laps, won: [7, 7, 'x', null, 1.5, 8] }));
+  const records = new Records(() => storage);
+  assert.deepEqual([...records.laps], [[1, good]]);
+  assert.deepEqual(records.won, [7, 8]);
+});
+
 test('The circuit of the day is the same all day long, in UTC, and another one the next day', () => {
   const day = Date.UTC(2026, 11, 25);
   assert.equal(daily(day), daily(day + 86399999));
