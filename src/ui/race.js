@@ -169,6 +169,7 @@ export class Race {
   /** You fly, against the rival or against the best drone of your training. With no other circuit asked for, on the one of today. */
   pilot(seed = this.rival.seed ?? daily(), own = false) {
     this.sound.start();
+    if (!own && this.rival.lap) seed = this.rival.seed; // a lap by hand is only of its circuit
     // To try again there is nothing to fly beforehand: the other one is already recorded.
     const kept = this.flown && seed === this.seed && !!this.foe.own === own ? this.flight : null;
     this.seed = seed;
@@ -569,7 +570,7 @@ export class Race {
     if (challenge) {
       $('race-title').textContent = foe.name ? t('raceChallenge', { name: foe.name }) : t('raceChallengeNobody');
       const run = flight?.runs[RIVAL];
-      const has = !run ? '' : run.done ? t('raceItDoes', { s: seconds(run.done) }) : t(run.out ? 'raceItCrashes' : 'raceItIsLost', { r: run.rings });
+      const has = !run ? '' : run.done ? t('raceItDoes', { s: seconds(run.done) }) : t(run.out ? 'raceItCrashes' : 'raceItIsLost', { r: run.rings, limit: flight.limit / SECOND });
       $('race-why').textContent = `${t(foe.lap ? 'flyTheirLap' : 'raceItsDrone')} ${has}`.trim();
       $('race-train').textContent = t(this.ready ? 'raceGo' : 'raceTrainYours');
     }

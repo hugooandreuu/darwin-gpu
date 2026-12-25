@@ -122,7 +122,7 @@ const texts = {
   raceItsDrone: { es: 'Este es su dron, en el circuito de la carrera.', en: 'This is their drone, on the circuit of the race.' },
   raceItDoes: { es: 'Lo acaba en {s} s.', en: 'It completes it in {s} s.' },
   raceItCrashes: { es: 'Se estrella. Aros que cruza antes: {r}.', en: 'It crashes. Rings crossed before that: {r}.' },
-  raceItIsLost: { es: 'No llega a acabarlo. Aros que cruza: {r}.', en: 'It does not complete it. Rings crossed: {r}.' },
+  raceItIsLost: { es: 'No llega a acabarlo en {limit} s. Aros que cruza: {r}.', en: 'It does not complete it in {limit} s. Rings crossed: {r}.' },
   raceTrainYours: { es: 'Entrena el tuyo', en: 'Train yours' },
 
   challenge: { es: 'Elige un reto', en: 'Pick a challenge' },

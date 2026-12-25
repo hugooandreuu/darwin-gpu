@@ -25,7 +25,7 @@ test('a fragment restores the circuit, plain-text name and usable brain', () => 
   const link = writeLink(brain, { ...circuit, name: name + '\x00\n\u0085\u061c\u202e\u2066' });
   const restored = readLink(link);
   assert.deepEqual(restored, { brain, ...circuit, name });
-  assert.equal(readLink(writeLink(brain, { ...circuit, name: ' \u3000 ' })).name, ''); // nobody, and not a name that is not seen
+  for (const unseen of [' \u3000 ', '\u200b', '\u3164', '\u2800 \u2800']) assert.equal(readLink(writeLink(brain, { ...circuit, name: unseen })).name, '');
   assert.deepEqual(Array.from(fromJSON(restored.brain).weights), brain.weights);
   assert.deepEqual(readLink(writeLink(brain, { seed: 0 })), { brain, seed: 0, name: '' });
   const emoji = '\u{1f469}\u200d\u{1f4bb}';

@@ -31,7 +31,7 @@ export class LinkError extends Error {}
 function cleanName(name) {
   const clean = name.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, '').trim();
   if ([...graphemes.segment(clean)].length > MAX_NAME_LENGTH) throw new LinkError('damaged');
-  return clean;
+  return /[^\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u.test(clean) ? clean : ''; // a name that nobody can see is no name
 }
 
 function crc32(bytes) {
