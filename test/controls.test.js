@@ -6,72 +6,26 @@ function near(actual, expected, eps = 1e-9) {
   assert.ok(Math.abs(actual - expected) <= eps, `expected ${actual} to be within ${eps} of ${expected}`);
 }
 
-class FakeWindow extends EventTarget {
-  constructor(width = 1000, height = 800) {
-    super();
-    this.innerWidth = width;
-    this.innerHeight = height;
-  }
-}
-
-class FakeDocument extends EventTarget {
-  constructor() {
-    super();
-    this.hidden = false;
-    this.visibilityState = 'visible';
-  }
-}
-
-class FakeArea extends EventTarget {
-  constructor() {
-    super();
-    this.captured = [];
-  }
-  setPointerCapture(id) {
-    this.captured.push(id);
-  }
-}
-
 function makeEvent(type, { target, ...props } = {}) {
-  const event = new Event(type, { cancelable: true });
-  Object.assign(event, props);
-  if (target !== undefined) Object.defineProperty(event, 'target', { value: target });
+  const event = Object.assign(new Event(type, { cancelable: true }), props);
+  if (target) Object.defineProperty(event, 'target', { value: target });
   return event;
 }
 
-function setup({ coarse = false, width = 1000, height = 800, getGamepads } = {}) {
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    matchMedia: globalThis.matchMedia,
-    navigator: Object.getOwnPropertyDescriptor(globalThis, 'navigator'),
-  };
-  const win = new FakeWindow(width, height);
-  const doc = new FakeDocument();
-  const area = new FakeArea();
-  const said = [];
+const onControl = { closest: () => ({}) }; // any target inside a button, a link or a field
+
+function setup({ coarse = false, getGamepads } = {}) {
+  const win = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  const captured = [];
+  const area = Object.assign(new EventTarget(), { captured, setPointerCapture: (id) => captured.push(id) });
   globalThis.window = win;
   globalThis.document = doc;
-  globalThis.matchMedia = (query) => ({ matches: coarse && query === '(pointer: coarse)' });
-  if (getGamepads !== undefined) {
-    Object.defineProperty(globalThis, 'navigator', {
-      configurable: true,
-      value: getGamepads === null ? {} : { getGamepads },
-    });
-  }
+  globalThis.matchMedia = () => ({ matches: coarse });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { getGamepads } });
+  const said = [];
   const controls = new Controls(area, (by) => said.push(by));
-  const restore = () => {
-    controls.stop();
-    if (prev.window === undefined) delete globalThis.window;
-    else globalThis.window = prev.window;
-    if (prev.document === undefined) delete globalThis.document;
-    else globalThis.document = prev.document;
-    if (prev.matchMedia === undefined) delete globalThis.matchMedia;
-    else globalThis.matchMedia = prev.matchMedia;
-    if (prev.navigator) Object.defineProperty(globalThis, 'navigator', prev.navigator);
-    else delete globalThis.navigator;
-  };
-  return { win, doc, area, said, controls, restore };
+  return { win, doc, area, said, controls, restore: () => controls.stop() };
 }
 
 test('curve applies dead zone, clamps, and softens the middle', () => {
@@ -144,7 +98,7 @@ test('keyboard handles arrows, WASD, Space, Shift, smoothing, and release events
   near(mid.climb, 0.5);
   near(mid.push, 0.5);
 
-  const full = env.controls.read(0.06);
+  const full = env.controls.read(0.12); // held for longer than it takes: it stops at 1
   assert.deepEqual(full, { turn: 1, climb: 1, push: 1 });
 
   env.win.dispatchEvent(makeEvent('keyup', { code: 'KeyD' }));
@@ -188,17 +142,9 @@ test('preventDefault skips interactive targets and modifier chords', () => {
   env.win.dispatchEvent(arrow);
   assert.equal(arrow.defaultPrevented, true);
 
-  const onButton = makeEvent('keydown', { code: 'Space', target: { tagName: 'BUTTON' } });
+  const onButton = makeEvent('keydown', { code: 'Space', target: onControl });
   env.win.dispatchEvent(onButton);
   assert.equal(onButton.defaultPrevented, false);
-
-  const onInput = makeEvent('keydown', { code: 'ArrowLeft', target: { tagName: 'INPUT' } });
-  env.win.dispatchEvent(onInput);
-  assert.equal(onInput.defaultPrevented, false);
-
-  const onLink = makeEvent('keydown', { code: 'Space', target: { tagName: 'A' } });
-  env.win.dispatchEvent(onLink);
-  assert.equal(onLink.defaultPrevented, false);
 
   const withCtrl = makeEvent('keydown', { code: 'ArrowRight', ctrlKey: true });
   env.win.dispatchEvent(withCtrl);
@@ -220,7 +166,7 @@ test('preventDefault skips interactive targets and modifier chords', () => {
 });
 
 test('mouse steers relative to centre, resists small jitter after keys, and handles buttons', () => {
-  const env = setup({ width: 1000, height: 800 });
+  const env = setup();
   env.controls.start();
 
   // First move only anchors position.
@@ -257,7 +203,7 @@ test('mouse steers relative to centre, resists small jitter after keys, and hand
 
   // Clicking a button does not steal control or push.
   env.win.dispatchEvent(makeEvent('keydown', { code: 'Space' }));
-  env.win.dispatchEvent(makeEvent('pointerdown', { pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 10, target: { tagName: 'BUTTON' } }));
+  env.win.dispatchEvent(makeEvent('pointerdown', { pointerType: 'mouse', button: 0, buttons: 1, clientX: 10, clientY: 10, target: onControl }));
   assert.equal(env.controls.by, 'keys');
 
   env.restore();
@@ -268,9 +214,7 @@ test('touch floating stick tracks first finger, boosts with second, and ignores 
   env.controls.start();
 
   // Ignored on interactive elements.
-  for (const tagName of ['BUTTON', 'A', 'INPUT']) {
-    env.area.dispatchEvent(makeEvent('pointerdown', { pointerType: 'touch', pointerId: 9, clientX: 100, clientY: 100, target: { tagName } }));
-  }
+  env.area.dispatchEvent(makeEvent('pointerdown', { pointerType: 'touch', pointerId: 9, clientX: 100, clientY: 100, target: onControl }));
   assert.equal(env.controls.stick, null);
   assert.equal(env.controls.by, 'keys');
   assert.deepEqual(env.area.captured, []);
@@ -280,7 +224,7 @@ test('touch floating stick tracks first finger, boosts with second, and ignores 
   assert.equal(env.controls.by, 'touch');
   assert.deepEqual(env.said, ['touch']);
   assert.deepEqual(env.area.captured, [1]);
-  assert.deepEqual(env.controls.stick, { x: 200, y: 300, dx: 0, dy: 0, reach: 64 });
+  assert.deepEqual(env.controls.stick, { x: 200, y: 300, dx: 0, dy: 0 });
 
   // Inside 8% dead zone (<= 5.12 px).
   env.area.dispatchEvent(makeEvent('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 204, clientY: 300 }));
@@ -288,7 +232,7 @@ test('touch floating stick tracks first finger, boosts with second, and ignores 
 
   // Beyond reach right = full right, clamped stick dx = 64.
   env.area.dispatchEvent(makeEvent('pointermove', { pointerType: 'touch', pointerId: 1, clientX: 320, clientY: 300 }));
-  assert.deepEqual(env.controls.stick, { x: 200, y: 300, dx: 64, dy: 0, reach: 64 });
+  assert.deepEqual(env.controls.stick, { x: 200, y: 300, dx: 64, dy: 0 });
   assert.deepEqual(env.controls.read(0.016), { turn: 1, climb: 0, push: 0 });
 
   // Second finger boosts push +1 without moving the stick.
@@ -312,7 +256,7 @@ test('touch floating stick tracks first finger, boosts with second, and ignores 
 });
 
 test('gamepad reads safely when missing or null, and only takes over when active', () => {
-  const missing = setup({ getGamepads: null });
+  const missing = setup();
   missing.controls.start();
   assert.deepEqual(missing.controls.read(0.016), { turn: 0, climb: 0, push: 0 });
   assert.equal(missing.controls.by, 'keys');

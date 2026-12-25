@@ -23,72 +23,53 @@ const DIRECTIONS = {
   ShiftRight: ['push', -1],
 };
 const BLOCKED = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space']);
-const INTERACTIVE = new Set(['BUTTON', 'INPUT', 'A', 'SELECT', 'TEXTAREA']);
 
-const clamp = (value, low = -1, high = 1) => Math.min(high, Math.max(low, value));
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+const isInteractive = (target) =>
+  Boolean(target?.closest?.('button, input, a, select, textarea, [contenteditable]'));
 
 /** Applies a dead zone and softens response near the centre. */
-export function curve(x, dead = 0, power = 1.5) {
+export function curve(x, dead) {
   const magnitude = Math.min(1, Math.abs(x));
   if (magnitude <= dead) return 0;
   const scaled = (magnitude - dead) / (1 - dead);
-  return Math.sign(x) * scaled ** power;
+  return Math.sign(x) * scaled ** 1.5;
 }
 
 /** Moves `value` toward `target` using `up` time away from zero and `down` back to it. */
 export function approach(value, target, up, down, seconds) {
-  if (!(seconds > 0) || value === target) return value;
+  if (!(seconds > 0)) return value;
   const towardZero = value !== 0 && (Math.sign(target) !== Math.sign(value) || Math.abs(target) < Math.abs(value));
-  const time = towardZero ? down : up;
-  const step = time > 0 ? seconds / time : Infinity;
+  const step = seconds / (towardZero ? down : up);
   return value < target ? Math.min(target, value + step) : Math.max(target, value - step);
 }
 
 /** Keeps an offset within a circle of radius `reach`. */
 export function limit(dx, dy, reach) {
   const distance = Math.hypot(dx, dy);
-  if (distance <= reach || distance === 0) return { dx, dy };
+  if (distance <= reach) return { dx, dy };
   const scale = reach / distance;
   return { dx: dx * scale, dy: dy * scale };
 }
 
-function isInteractive(target) {
-  if (!target) return false;
-  if (typeof target.closest === 'function') {
-    return Boolean(target.closest('button, input, a, select, textarea, [contenteditable]'));
-  }
-  return INTERACTIVE.has(target.tagName?.toUpperCase?.());
-}
-
-function triggerValue(button) {
-  if (!button) return 0;
-  const raw = typeof button.value === 'number' ? button.value : button.pressed ? 1 : 0;
-  return clamp(raw, 0, 1);
-}
-
+/** The first gamepad someone is touching, or null. */
 function readPad() {
-  const list = globalThis.navigator?.getGamepads?.();
-  if (!list) return null;
-  let idle = null;
-  for (const pad of list) {
-    if (!pad || pad.connected === false) continue;
-    const turn = curve(pad.axes?.[0] ?? 0, PAD_DEAD);
-    const climb = curve(-(pad.axes?.[1] ?? 0), PAD_DEAD);
-    const right = triggerValue(pad.buttons?.[7]);
-    const left = triggerValue(pad.buttons?.[6]);
-    const active = turn !== 0 || climb !== 0 || right > PAD_TRIGGER || left > PAD_TRIGGER;
-    if (active) return { turn, climb, push: clamp(right - left, -1, 1), active: true };
-    if (!idle) idle = { turn: 0, climb: 0, push: 0, active: false };
+  for (const pad of navigator.getGamepads?.() ?? []) {
+    if (!pad?.connected) continue;
+    const turn = curve(pad.axes[0] ?? 0, PAD_DEAD);
+    const climb = curve(-(pad.axes[1] ?? 0), PAD_DEAD);
+    const left = pad.buttons[6]?.value ?? 0;
+    const right = pad.buttons[7]?.value ?? 0;
+    if (turn || climb || left > PAD_TRIGGER || right > PAD_TRIGGER) return { turn, climb, push: right - left };
   }
-  return idle;
+  return null;
 }
 
 export class Controls {
   #area;
   #say;
-  #win = null;
-  #doc = null;
   #running = false;
+  #listeners;
   #by;
   #keys = new Set();
   #keyState = { turn: 0, climb: 0, push: 0 };
@@ -97,32 +78,14 @@ export class Controls {
   #keyed = false; // after a key, the mouse has to be clicked to take over: moving it out of the way is not flying
   #mouseButtons = 0;
   #stickId = null;
-  #stickOrigin = null;
-  #stickDelta = { dx: 0, dy: 0 };
   #boostIds = new Set();
   #padActive = false;
-  #bound;
 
-  constructor(area, say = () => {}) {
+  constructor(area, say) {
     this.#area = area;
     this.#say = say;
-    this.#by = globalThis.matchMedia?.('(pointer: coarse)')?.matches ? 'touch' : 'keys';
-    this.stick = null;
-    this.#bound = {
-      keydown: (e) => this.#onKeyDown(e),
-      keyup: (e) => this.#keys.delete(e.code),
-      blur: () => this.#releaseAll(),
-      visibilitychange: () => {
-        if (this.#doc?.hidden || this.#doc?.visibilityState === 'hidden') this.#releaseKeys();
-      },
-      pointermove: (e) => this.#onMouseMove(e),
-      pointerdown: (e) => this.#onMouseDown(e),
-      pointerup: (e) => this.#onMouseUp(e),
-      contextmenu: (e) => e.preventDefault?.(),
-      touchdown: (e) => this.#onTouchDown(e),
-      touchmove: (e) => this.#onTouchMove(e),
-      touchup: (e) => this.#onTouchUp(e),
-    };
+    this.#by = matchMedia('(pointer: coarse)').matches ? 'touch' : 'keys';
+    this.stick = null; // where the thumb landed and how far it has moved, in CSS px
   }
 
   get by() {
@@ -132,71 +95,48 @@ export class Controls {
   start() {
     if (this.#running) return;
     this.#running = true;
-    this.#win = globalThis.window ?? null;
-    this.#doc = globalThis.document ?? null;
-    if (this.#win) {
-      this.#win.addEventListener('keydown', this.#bound.keydown);
-      this.#win.addEventListener('keyup', this.#bound.keyup);
-      this.#win.addEventListener('blur', this.#bound.blur);
-      this.#win.addEventListener('pointermove', this.#bound.pointermove);
-      this.#win.addEventListener('pointerdown', this.#bound.pointerdown);
-      this.#win.addEventListener('pointerup', this.#bound.pointerup);
-      this.#win.addEventListener('contextmenu', this.#bound.contextmenu);
-    }
-    this.#doc?.addEventListener('visibilitychange', this.#bound.visibilitychange);
-    if (this.#area) {
-      this.#area.addEventListener('pointerdown', this.#bound.touchdown);
-      this.#area.addEventListener('pointermove', this.#bound.touchmove);
-      this.#area.addEventListener('pointerup', this.#bound.touchup);
-      this.#area.addEventListener('pointercancel', this.#bound.touchup);
-    }
+    this.#listeners = new AbortController();
+    const { signal } = this.#listeners;
+    const on = (target, type, handle) => target.addEventListener(type, handle, { signal });
+    on(window, 'keydown', (e) => this.#onKeyDown(e));
+    on(window, 'keyup', (e) => this.#keys.delete(e.code));
+    on(window, 'blur', () => this.#releaseAll());
+    on(document, 'visibilitychange', () => document.hidden && this.#releaseKeys());
+    on(window, 'pointermove', (e) => this.#onMouseMove(e));
+    on(window, 'pointerdown', (e) => this.#onMouseDown(e));
+    on(window, 'pointerup', (e) => this.#onMouseUp(e));
+    on(window, 'contextmenu', (e) => e.preventDefault());
+    on(this.#area, 'pointerdown', (e) => this.#onTouchDown(e));
+    on(this.#area, 'pointermove', (e) => this.#onTouchMove(e));
+    on(this.#area, 'pointerup', (e) => this.#onTouchUp(e));
+    on(this.#area, 'pointercancel', (e) => this.#onTouchUp(e));
   }
 
   stop() {
     if (!this.#running) return;
     this.#running = false;
-    if (this.#win) {
-      this.#win.removeEventListener('keydown', this.#bound.keydown);
-      this.#win.removeEventListener('keyup', this.#bound.keyup);
-      this.#win.removeEventListener('blur', this.#bound.blur);
-      this.#win.removeEventListener('pointermove', this.#bound.pointermove);
-      this.#win.removeEventListener('pointerdown', this.#bound.pointerdown);
-      this.#win.removeEventListener('pointerup', this.#bound.pointerup);
-      this.#win.removeEventListener('contextmenu', this.#bound.contextmenu);
-    }
-    this.#doc?.removeEventListener('visibilitychange', this.#bound.visibilitychange);
-    if (this.#area) {
-      this.#area.removeEventListener('pointerdown', this.#bound.touchdown);
-      this.#area.removeEventListener('pointermove', this.#bound.touchmove);
-      this.#area.removeEventListener('pointerup', this.#bound.touchup);
-      this.#area.removeEventListener('pointercancel', this.#bound.touchup);
-    }
-    this.#win = null;
-    this.#doc = null;
+    this.#listeners.abort();
     this.#releaseAll();
     this.#mousePos = null;
     this.#mouseTravel = 0;
     this.#keyed = false;
     this.#stickId = null;
-    this.#stickOrigin = null;
-    this.#stickDelta = { dx: 0, dy: 0 };
     this.#boostIds.clear();
     this.stick = null;
     this.#padActive = false;
   }
 
-  read(seconds = 0) {
+  read(seconds) {
     if (!this.#running) return { turn: 0, climb: 0, push: 0 };
     this.#updateKeys(seconds);
     const pad = readPad();
-    const active = Boolean(pad?.active);
-    if (active && !this.#padActive) this.#setBy('pad');
-    this.#padActive = active;
+    if (pad && !this.#padActive) this.#setBy('pad');
+    this.#padActive = Boolean(pad);
 
     if (this.#by === 'keys') return { ...this.#keyState };
     if (this.#by === 'mouse') return this.#readMouse();
     if (this.#by === 'touch') return this.#readTouch();
-    return pad ? { turn: pad.turn, climb: pad.climb, push: pad.push } : { turn: 0, climb: 0, push: 0 };
+    return pad ?? { turn: 0, climb: 0, push: 0 };
   }
 
   #setBy(next) {
@@ -218,7 +158,7 @@ export class Controls {
 
   #onKeyDown(e) {
     if (e.ctrlKey || e.altKey || e.metaKey || isInteractive(e.target)) return;
-    if (BLOCKED.has(e.code)) e.preventDefault?.();
+    if (BLOCKED.has(e.code)) e.preventDefault();
     if (!DIRECTIONS[e.code]) return;
     const fresh = !e.repeat && !this.#keys.has(e.code);
     this.#keys.add(e.code);
@@ -228,15 +168,11 @@ export class Controls {
 
   #updateKeys(seconds) {
     const target = { turn: 0, climb: 0, push: 0 };
-    const seen = { turn: new Set(), climb: new Set(), push: new Set() };
-    for (const code of this.#keys) {
-      const entry = DIRECTIONS[code];
-      if (!entry) continue;
-      const [axis, sign] = entry;
-      // Arrows and WASD share an axis so holding both does not double the target.
-      if (seen[axis].has(sign)) continue;
-      seen[axis].add(sign);
-      target[axis] += sign;
+    // Arrows and WASD share an axis, so holding both does not double the target.
+    const held = new Set([...this.#keys].map((code) => DIRECTIONS[code].join()));
+    for (const entry of held) {
+      const [axis, sign] = entry.split(',');
+      target[axis] += Number(sign);
     }
     for (const axis of ['turn', 'climb', 'push']) {
       this.#keyState[axis] = approach(this.#keyState[axis], target[axis], KEY_UP, KEY_DOWN, seconds);
@@ -245,7 +181,7 @@ export class Controls {
 
   #onMouseMove(e) {
     if (e.pointerType !== 'mouse') return;
-    if (typeof e.buttons === 'number') this.#mouseButtons = e.buttons;
+    this.#mouseButtons = e.buttons;
     const x = e.clientX;
     const y = e.clientY;
     // Skip the first reading so entering the window does not look like a jump from (0, 0).
@@ -260,9 +196,7 @@ export class Controls {
 
   #onMouseDown(e) {
     if (e.pointerType !== 'mouse' || isInteractive(e.target)) return;
-    if (typeof e.buttons === 'number') this.#mouseButtons = e.buttons;
-    else if (e.button === 0) this.#mouseButtons |= 1;
-    else if (e.button === 2) this.#mouseButtons |= 2;
+    this.#mouseButtons = e.buttons;
     this.#mousePos = { x: e.clientX, y: e.clientY };
     this.#keyed = false;
     this.#setBy('mouse');
@@ -270,17 +204,15 @@ export class Controls {
 
   #onMouseUp(e) {
     if (e.pointerType !== 'mouse') return;
-    if (typeof e.buttons === 'number') this.#mouseButtons = e.buttons;
-    else if (e.button === 0) this.#mouseButtons &= ~1;
-    else if (e.button === 2) this.#mouseButtons &= ~2;
+    this.#mouseButtons = e.buttons;
   }
 
   #readMouse() {
     const push = (this.#mouseButtons & 1 ? 1 : 0) - (this.#mouseButtons & 2 ? 1 : 0);
     if (!this.#mousePos) return { turn: 0, climb: 0, push };
-    const width = this.#win?.innerWidth || 1;
-    const height = this.#win?.innerHeight || 1;
-    const radius = Math.max(1, MOUSE_RADIUS * Math.min(width, height));
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const radius = MOUSE_RADIUS * Math.min(width, height);
     return {
       turn: curve((this.#mousePos.x - width / 2) / radius, MOUSE_DEAD),
       climb: curve(-(this.#mousePos.y - height / 2) / radius, MOUSE_DEAD),
@@ -290,17 +222,11 @@ export class Controls {
 
   #onTouchDown(e) {
     if (e.pointerType !== 'touch' || isInteractive(e.target)) return;
-    try {
-      this.#area.setPointerCapture?.(e.pointerId);
-    } catch {
-      // Synthetic or already-released pointers cannot always be captured.
-    }
+    this.#area.setPointerCapture(e.pointerId);
     this.#setBy('touch');
     if (this.#stickId === null) {
       this.#stickId = e.pointerId;
-      this.#stickOrigin = { x: e.clientX, y: e.clientY };
-      this.#stickDelta = { dx: 0, dy: 0 };
-      this.stick = { x: e.clientX, y: e.clientY, dx: 0, dy: 0, reach: TOUCH_REACH };
+      this.stick = { x: e.clientX, y: e.clientY, dx: 0, dy: 0 };
     } else if (e.pointerId !== this.#stickId) {
       this.#boostIds.add(e.pointerId);
     }
@@ -309,16 +235,12 @@ export class Controls {
   #onTouchMove(e) {
     if (e.pointerType !== 'touch' || e.pointerId !== this.#stickId) return;
     this.#setBy('touch');
-    const { dx, dy } = limit(e.clientX - this.#stickOrigin.x, e.clientY - this.#stickOrigin.y, TOUCH_REACH);
-    this.#stickDelta = { dx, dy };
-    this.stick = { x: this.#stickOrigin.x, y: this.#stickOrigin.y, dx, dy, reach: TOUCH_REACH };
+    Object.assign(this.stick, limit(e.clientX - this.stick.x, e.clientY - this.stick.y, TOUCH_REACH));
   }
 
   #onTouchUp(e) {
     if (e.pointerId === this.#stickId) {
       this.#stickId = null;
-      this.#stickOrigin = null;
-      this.#stickDelta = { dx: 0, dy: 0 };
       this.stick = null;
     } else {
       this.#boostIds.delete(e.pointerId);
@@ -327,10 +249,10 @@ export class Controls {
 
   #readTouch() {
     const push = this.#boostIds.size > 0 ? 1 : 0;
-    if (this.#stickId === null) return { turn: 0, climb: 0, push };
+    if (!this.stick) return { turn: 0, climb: 0, push };
     return {
-      turn: curve(this.#stickDelta.dx / TOUCH_REACH, TOUCH_DEAD),
-      climb: curve(-this.#stickDelta.dy / TOUCH_REACH, TOUCH_DEAD),
+      turn: curve(this.stick.dx / TOUCH_REACH, TOUCH_DEAD),
+      climb: curve(-this.stick.dy / TOUCH_REACH, TOUCH_DEAD),
       push,
     };
   }
