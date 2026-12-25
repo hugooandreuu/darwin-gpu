@@ -53,6 +53,7 @@ try {
       // The rewards of the moment have no say in the comparison.
       const chosen = { ...lab.rewards };
       Object.keys(lab.rewards).forEach((k) => (lab.rewards[k] = 0));
+      lab.founders = lab.founders.slice(); // a copy, so that it looks for the best one again instead of remembering it
       const { first: again } = await lab.evaluate(brain);
       Object.assign(lab.rewards, chosen);
       check(Math.abs(again - e.first) <= (env.world ? margin / 2 : 0), `${env.id}, seed ${seed}: the rewards change the best of the first generation (${e.first} and ${again})`);
