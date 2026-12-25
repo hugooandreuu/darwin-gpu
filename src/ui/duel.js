@@ -59,7 +59,7 @@ export function haste(runs, at) {
  * @param wanted () => whether somebody still waits for it. If not, it stops halfway and resolves to null.
  * @returns {layout, count, last, states, runs: [{done, out, rings, crossed}]}, where `crossed` is the step of each ring
  */
-export async function fly(device, env, brains, seed, wanted = () => true) {
+export async function fly(device, env, brains, seed, wanted) {
   const hidden = Math.max(...brains.map((b) => b.shape.hidden));
   const count = brains.length;
   const sim = await Sim.create(device, env, { population: count, ...everything(env, hidden) });

@@ -38,6 +38,7 @@ const texts = {
   },
   aboardKey: { es: 'El aro verde es el siguiente. Las chispas rojas son choques.', en: 'The green ring is the next one. The red sparks are crashes.' },
   strip: { es: 'Aros seguidos de cada generación. Todavía no ha terminado ninguna.', en: 'Rings in a row of each generation. None has finished yet.' },
+  stripOne: { es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera.', en: 'Rings in a row of each generation, on average per attempt: {first} in the first one.' },
   stripLive: {
     es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera y {now} en la última, tras {g} generaciones.',
     en: 'Rings in a row of each generation, on average per attempt: {first} in the first one and {now} in the last one, after {g} generations.',
@@ -189,6 +190,10 @@ const texts = {
   prize: { es: 'premio', en: 'prize' },
   penalty: { es: 'castigo', en: 'penalty' },
   ignored: { es: 'da igual', en: 'ignored' },
+  pendingOne: {
+    es: 'Ese cambio necesita cerebros nuevos: se pierde la generación entrenada.',
+    en: 'That change needs new brains: the trained generation will be lost.',
+  },
   pending: {
     es: 'Ese cambio necesita cerebros nuevos: se pierden las {n} generaciones entrenadas.',
     en: 'That change needs new brains: the {n} trained generations will be lost.',
@@ -253,6 +258,7 @@ const texts = {
 
   keep: { es: 'Llévatela', en: 'Take it with you' },
   keepNote: { es: 'JSON para volver a cargarla aquí; ONNX para usarla en tus programas.', en: 'JSON to load it back here; ONNX to use it in your own programs.' },
+  eraseOne: { es: 'Se borrará la generación entrenada de «{env}». ¿Seguir?', en: 'The generation trained in “{env}” will be erased. Go on?' },
   erase: { es: 'Se borrarán las {n} generaciones entrenadas de «{env}». ¿Seguir?', en: 'The {n} generations trained in “{env}” will be erased. Go on?' },
   eraseLoaded: { es: 'Se quitará el cerebro que has cargado en «{env}». ¿Seguir?', en: 'The brain you loaded in “{env}” will be removed. Go on?' },
   load: { es: 'Cargar un JSON', en: 'Load a JSON' },
@@ -288,7 +294,7 @@ const texts = {
   reload: { es: 'Recargar la página', en: 'Reload the page' },
 };
 
-export let language = navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
+export let language = navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en';
 export const setLanguage = (l) => (language = l);
 
 /** Text for `key`, with {placeholders} filled in. */
@@ -303,6 +309,7 @@ export const count = (n) => n.toLocaleString(language, { useGrouping: 'always' }
 
 export function translatePage() {
   document.documentElement.lang = language;
+  document.getElementById('language').lang = language === 'es' ? 'en' : 'es'; // it is written in the other one
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
   for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', t(e.dataset.label));
 }

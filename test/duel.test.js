@@ -95,7 +95,7 @@ test('in the tryout, a drone that can race never gives its place to one that can
   assert.deepEqual([better(can, cannot), better(cannot, can)], [true, false]);
 });
 test('in the tryout, completing more laps counts more than doing them faster', () => {
-  assert.ok(better({ share: 0.9, steps: 1200 }, { share: 0.5, steps: 700 }));
+  assert.ok(better({ share: 1, steps: 1100 }, { share: 0.8, steps: 900 }));
   assert.ok(better({ share: 0.9, steps: 700 }, { share: 0.9, steps: 1200 }));
 });
 

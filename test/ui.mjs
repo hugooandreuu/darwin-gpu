@@ -1,4 +1,4 @@
-// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|page|race|pilot|link]
+// Uses the page like a person would, in a real Chrome with WebGPU: node test/ui.mjs [creatures|lander|drone|front|page|race|pilot|link]
 // Without a part it runs all of them at once, each in its own Chrome.
 // Leaves screenshots and downloads in test/gpu/out/<part>. CHROME=/path/to/chrome to choose the browser.
 import { spawn } from 'node:child_process';
@@ -13,7 +13,7 @@ import { readLap } from '../src/ui/lap.js';
 import { readLink, writeLink } from '../src/ui/link.js';
 
 const CHALLENGES = ['creatures', 'lander', 'drone'];
-const PARTS = [...CHALLENGES, 'page', 'race', 'pilot', 'link'];
+const PARTS = [...CHALLENGES, 'front', 'page', 'race', 'pilot', 'link'];
 const part = process.argv[2];
 if (!part) {
   const codes = await Promise.all(PARTS.map((name) => new Promise((ok) => {
@@ -871,7 +871,7 @@ async function link() {
     Object.defineProperty(navigator, 'gpu', { value: undefined });
     for (const name of Object.getOwnPropertyNames(window)) if (name.startsWith('GPU')) delete window[name];` });
   await send('Page.navigate', { url: `${url}?none${challenge}` });
-  await until(`!document.querySelector('#problem').hidden`);
+  await until(`document.querySelector('#problem')?.hidden === false`);
   await sleep(300);
   check(!(await shown('#race')) && (await js('location.hash')) === challenge, `challenge: without WebGPU, the page says so and keeps the link. ${await text('#problem-title')}`);
 }
@@ -1251,32 +1251,32 @@ async function page() {
     GPUAdapter.prototype.requestDevice = async function (...a) { return (window.device = await request.apply(this, a)); };` });
   await open();
   await js('void device.createBuffer({ size: 4, usage: 0 })'); // fails without throwing, like running out of memory
-  await until(`!document.querySelector('#problem').hidden`, 5);
+  await until(`document.querySelector('#problem')?.hidden === false`, 5);
   check(errors.length > 0, `an error of the graphics card is not kept quiet: ${await text('#problem-title')}`);
   errors.length = 0;
   await open();
   await js('device.destroy()');
-  await until(`!document.querySelector('#problem').hidden`, 5);
+  await until(`document.querySelector('#problem')?.hidden === false`, 5);
   check(true, await text('#problem-title'));
   await open();
   await choose('lander');
   await train();
   await js(`document.querySelector('#test').click(); new Promise((ok) => setTimeout(ok, 150)).then(() => device.destroy())`);
-  await until(`!document.querySelector('#problem').hidden`, 5);
+  await until(`document.querySelector('#problem')?.hidden === false`, 5);
   await sleep(1500);
   check(!errors.length, 'losing it in the middle of an exam breaks nothing else');
 
   // A graphics card that refuses the laboratory: the page has to say so.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `GPUDevice.prototype.createComputePipelineAsync = GPUDevice.prototype.createComputePipeline = () => { throw new Error('refused') }` });
   await send('Page.navigate', { url });
-  await until(`!document.querySelector('#problem').hidden`, 10);
+  await until(`document.querySelector('#problem')?.hidden === false`, 10);
   check(errors.length === 1 && errors.pop().includes('refused'), await text('#problem-title'));
 
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     Object.defineProperty(navigator, 'gpu', { value: undefined });
     for (const name of Object.getOwnPropertyNames(window)) if (name.startsWith('GPU')) delete window[name];` }); // such a browser does not have the constants either
   await send('Page.navigate', { url });
-  await until(`!document.querySelector('#problem').hidden`);
+  await until(`document.querySelector('#problem')?.hidden === false`);
   await shot('ui-no-webgpu');
   check(true, await text('#problem-title'));
 }
@@ -1290,11 +1290,7 @@ try {
   await sleep(1500);
   await shot('ui-start');
 
-  if (part === 'page') {
-    await front();
-    await open();
-  }
-  await (part === 'page' ? page() : part === 'race' ? race() : part === 'pilot' ? pilot() : part === 'link' ? link() : challenge(part));
+  await (part === 'front' ? front() : part === 'page' ? page() : part === 'race' ? race() : part === 'pilot' ? pilot() : part === 'link' ? link() : challenge(part));
   check(errors.length === 0, `console: ${errors.length ? errors.join('\n') : 'clean'}`);
 } catch (error) {
   console.log(error.stack, errors.join('\n'));

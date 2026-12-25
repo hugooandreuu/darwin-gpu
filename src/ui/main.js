@@ -6,8 +6,8 @@ import { Renderer, scenes } from '../render/renderer.js';
 import { positions3D } from '../render/space.js';
 import { BrainView } from './brain.js';
 import { drawChart } from './chart.js';
-import { $, choice, press } from './dom.js';
-import { showExperiment } from './experiment.js';
+import { $, calm, choice, copy, press } from './dom.js';
+import { pendingText, showExperiment } from './experiment.js';
 import { FileError, download, readBrain } from './files.js';
 import { Front, SECOND } from './front.js';
 import { count, language, local, pick, setLanguage, t, translatePage } from './i18n.js';
@@ -22,7 +22,6 @@ const RATES = { slow: 12, normal: 60, fast: 480, max: Infinity }; // steps per s
 const GPU_BUDGET = 12; // ms of simulation per frame
 const VIDEO_LIMIT = 60; // seconds
 const LAB = '#laboratory'; // the address of the laboratory; without it, the front page
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const phone = matchMedia('(pointer: coarse)').matches;
 
 let device, stage, video, front, race;
@@ -106,7 +105,7 @@ function mayErase(env) {
   const known = sessions.get(env.id);
   const n = known?.lab.generation;
   if (!n && !known?.loaded) return true;
-  return confirm(n ? t('erase', { n: count(n), env: pick(env.title) }) : t('eraseLoaded', { env: pick(env.title) }));
+  return confirm(n ? t(n === 1 ? 'eraseOne' : 'erase', { n: count(n), env: pick(env.title) }) : t('eraseLoaded', { env: pick(env.title) }));
 }
 
 // Anything that replaces or tests a laboratory runs between two frames, never during a step.
@@ -245,7 +244,7 @@ function showProgress() {
   $('test').textContent = t(testing ? 'testing' : 'test');
   const old = scores && scores.version !== versionOf(session);
   $('exam-note').textContent = !ready ? t('trainFirst') : !old ? t(loaded ? 'examNoteLoaded' : 'examNote') : scores.generation === generation ? t('examRewards') : t('examOld', { g: count(scores.generation) });
-  if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = t('pending', { n: count(generation) });
+  if (!$('pending').hidden && !$('apply').hidden && generation) $('pending-text').textContent = pendingText(lab);
   showChart();
   front.show();
 }
@@ -253,7 +252,6 @@ function showProgress() {
 function showAll() {
   const { env, lab } = session;
   translatePage();
-  $('language').lang = language === 'es' ? 'en' : 'es';
   choice($('challenges'), environments.map((e) => ({ value: e.id, label: pick(e.title) })), env.id, (id) => {
     asked++;
     if (id === session.env.id) return;
@@ -263,7 +261,6 @@ function showAll() {
   });
   choice($('speed'), Object.keys(RATES).map((id) => ({ value: id, label: t(id) })), speed, setSpeed);
   $('blurb').textContent = `${t(session.loaded ? 'introLoaded' : 'intro', { n: count(lab.sim.n) })} ${pick(env.blurb)}`;
-  $('mind-note').textContent = t('mindNote');
   $('file-message').textContent = '';
   if (video?.recorder?.state !== 'recording') $('record').textContent = t('record');
   stage.controls();
@@ -470,11 +467,7 @@ $('language').onclick = () => {
   redraw();
 };
 $('reload').onclick = () => location.reload();
-$('copy').onclick = () =>
-  navigator.clipboard.writeText(location.href).then(
-    () => ($('copy').textContent = t('copied')),
-    () => prompt(t('copy'), location.href), // some browsers inside other apps do not allow it
-  );
+$('copy').onclick = () => copy(location.href, () => ($('copy').textContent = t('copied')));
 $('train').onclick = toggleLesson;
 $('play').onclick = $('front-play').onclick = () => setPlaying(!playing);
 $('step').onclick = () => {
@@ -508,7 +501,7 @@ async function start() {
   device.lost.then(() => showProblem('lost'));
   device.onuncapturederror = ({ error }) => failed(error); // running out of memory, for one, does not throw
 
-  stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onPause: () => setPlaying(!playing), rooms: () => front.rooms });
+  stage = new Stage({ current: () => session, onPick: () => (showProgress(), front.chosen()), onLeave: showProgress, onPause: () => setPlaying(!playing), rooms: () => front.rooms });
   stage.context.configure({ device, format: navigator.gpu.getPreferredCanvasFormat() });
   race.begin(device, stage);
   new ResizeObserver(() => session && showChart()).observe($('chart'));

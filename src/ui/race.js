@@ -3,9 +3,9 @@
 // A person can also take the place of the first drone, with pilot.js: then that one is flown as it is watched.
 import drone from '../envs/drone.js';
 import { Renderer } from '../render/renderer.js';
-import { orbit, project, within } from '../render/space.js';
+import { between, orbit, project, within } from '../render/space.js';
 import { Controls } from './controls.js';
-import { $, el } from './dom.js';
+import { $, calm, copy, el } from './dom.js';
 import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, haste, judge, over, stretch } from './duel.js';
 import { SECOND } from './front.js';
 import { GENERATIONS, HOUSE } from './house.js';
@@ -25,8 +25,9 @@ const JUMP = 1; // metres in one step: whoever moves this much has been taken so
 const TOUCHING = 0.5; // metres
 const NEWS = 1.5 * SECOND; // how long a crash is told
 const HINTS = { keys: 'flyKeys', mouse: 'flyMouse', touch: 'flyTouch', pad: 'flyPad' };
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const [MINE, RIVAL] = [0, 1];
+/** The best brain of a session, unless its training has started over since. */
+const racerOf = (of) => (of?.racer?.epoch === of?.lab.epoch ? (of?.racer ?? null) : null);
 const seconds = (steps, digits = 2) => local((steps / SECOND).toFixed(digits));
 const anySeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -77,8 +78,7 @@ export class Race {
 
   /** The best brain that the tryouts have found in the training on screen, or null. */
   get racer() {
-    const of = this.current();
-    return of?.racer?.epoch === of?.lab.epoch ? (of?.racer ?? null) : null;
+    return racerOf(this.current());
   }
 
   get ready() {
@@ -104,7 +104,8 @@ export class Race {
       const { lab: _, ...result } = (await this.tryout.advance()) ?? {};
       if (!result.weights) return;
       this.#drop();
-      if (!this.racer || better(result, this.racer)) of.racer = result;
+      const best = racerOf(of); // by now, another challenge may be on screen
+      if (!best || better(result, best)) of.racer = result;
       return this.changed();
     }
     const last = of.tried?.epoch === epoch ? of.tried.generation : loaded ? -EVERY : 0;
@@ -174,7 +175,6 @@ export class Race {
     $('stage').inert = true;
     $('race').hidden = false;
     $('race-form').hidden = true;
-    $('race-invite').hidden = false;
     this.show();
     $(phase === 'challenge' ? 'race-title' : flown ? 'race' : 'race-leave').focus({ preventScroll: true });
     const device = await this.device;
@@ -195,7 +195,7 @@ export class Race {
     // Until they move, the camera looks where the first second takes them.
     const [from, to] = [0, SECOND].map((step) => new Float32Array(flight.states, step * size + flight.layout.at.pos, 3));
     this.heading = Math.atan2(from[0] - to[0], from[2] - to[2]);
-    this.finish = pilot ? Infinity : Math.max(...flight.runs.map(over)); // whoever flies by hand has not flown yet
+    this.finish = pilot ? Infinity : Math.max(...this.#racing.map(over)); // whoever flies by hand has not flown yet
     this.end = this.finish + AFTERWARDS;
     if (phase === 'ready') Object.assign(this, { phase: 'countdown', left: COUNTDOWN[0] * COUNTDOWN[1] });
     else if (calm.matches) this.at = Math.min(STILL, (flight.runs[RIVAL].gone ?? Infinity) - 1); // or just before it crashes
@@ -257,8 +257,13 @@ export class Race {
     this.#tell();
   }
 
+  /** Whose laps count: in a challenge, only the one that is shown. */
+  get #racing() {
+    return this.phase === 'challenge' ? [this.flight.runs[RIVAL]] : this.flight.runs;
+  }
+
   #haste() {
-    return this.flown ? 1 : haste(this.flight.runs, this.at);
+    return this.flown ? 1 : haste(this.#racing, this.at);
   }
 
   /** Puts both drones where they are now, between two steps, and says where that is: null for whoever is out. */
@@ -339,7 +344,7 @@ export class Race {
       far: mix(from.far, wanted.far, ease(0.5)),
       pitch: mix(from.pitch, wanted.pitch, ease(0.5)),
       yaw: from.yaw + turn * ease(chased ? 0.18 : 1.1),
-      frame: { focal: mix(from.frame.focal, frame.focal, ease(0.3)), centre: from.frame.centre.map((v, k) => mix(v, frame.centre[k], ease(0.3))) },
+      frame: between(from.frame, frame, ease(0.3)),
     };
     const { focal, centre } = this.camera.frame;
     const camera = { ...space, ...this.camera, follow: 0, picked: MINE, scale: ratio, rival: true, glide: false, frame: { focal: focal * ratio, centre: centre.map((v) => v * ratio) } };
@@ -405,7 +410,7 @@ export class Race {
     if (!this.#rings(MINE) && !this.#rings(RIVAL)) return null;
     const [a, b] = [MINE, RIVAL].map((i) => (this.#is(i, 'out') ? -1 : this.#rings(i)));
     if (a !== b) return a > b ? MINE : RIVAL;
-    const at = [MINE, RIVAL].map((i) => this.flight.runs[i].crossed[a - 1] ?? 0);
+    const at = [MINE, RIVAL].map((i) => this.flight.runs[i].crossed[a - 1]);
     return at[RIVAL] < at[MINE] ? RIVAL : MINE;
   }
 
@@ -419,7 +424,6 @@ export class Race {
   #mark() {
     const { done } = this.flight.runs[MINE];
     const best = this.bests.get(this.seed);
-    this.told = null;
     if (!this.flown) return;
     if (best && done && done < best) this.told = ['flyRecord', best - done];
     else if (best && done !== best) this.told = ['flyBest', best];
@@ -536,10 +540,6 @@ export class Race {
   }
 
   #copy() {
-    const link = this.#link();
-    navigator.clipboard.writeText(link).then(
-      () => ($('race-copy').textContent = $('race-status').textContent = t('copied')),
-      () => prompt(t('copy'), link), // some browsers inside other apps do not allow it
-    );
+    copy(this.#link(), () => ($('race-copy').textContent = $('race-status').textContent = t('copied')));
   }
 }

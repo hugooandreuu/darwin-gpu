@@ -1,6 +1,6 @@
 // The front page: the drone race on the whole screen, telling by itself how it goes.
 // It shows the same training as the laboratory, in turns: a while at real speed, then many generations in a time-lapse that says it is one.
-import { $ } from './dom.js';
+import { $, calm } from './dom.js';
 import { count, local, t } from './i18n.js';
 
 export const SECOND = 50; // steps: each one moves the drones 0.02 s
@@ -15,12 +15,11 @@ const NEWS = 3 * SECOND; // how long a crash is told
 const TELLING = 2 * SECOND; // before this, hardly anybody has had time to reach a ring, and there is nothing to compare
 const SLOTS = 60; // generations that fit in the strip before it starts to shrink
 const EDGE = 10; // px that the scene leaves around it
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 export class Front {
   /** @param current () => session; @param playing () => whether the world moves; @param play () => sets it going; @param run (steps) => runs them while paused; @param race the one of race.js */
   constructor({ current, playing, play, run, race }) {
-    Object.assign(this, { current, playing, run, race, on: false, target: null, rooms: null });
+    Object.assign(this, { current, playing, run, race, on: false, seen: 0, ran: 0, target: null, rooms: null });
     this.firsts = new WeakMap(); // laboratory → {epoch, counts}: how many had crossed a ring at each second of its generation 0
     $('ride').onclick = () => (this.playing() ? this.#ride() : play());
     new ResizeObserver(() => this.on && this.current() && (this.#measure(), this.#strip())).observe($('strip'));
@@ -79,9 +78,12 @@ export class Front {
   /** After every step on the front page: counts, tells and changes from real speed to time-lapse and back. */
   async after(ended) {
     const { lab, camera } = this.current();
+    const now = performance.now();
+    this.ran += Math.min(now - this.seen, 1000); // paused, or in another tab, no time goes by
+    this.seen = now;
     if (ended) {
       if (this.target === null) this.#fastForward();
-      else if (lab.generation >= this.target || performance.now() - this.since > LAPSE_LIMIT) this.#look();
+      else if (lab.generation >= this.target || this.ran > LAPSE_LIMIT) this.#look();
       return this.show();
     }
     if (!this.age) this.rings = this.crash = null; // off again on another circuit: nobody has crashed
@@ -118,7 +120,6 @@ export class Front {
     const aboard = camera.follow && !this.lapse;
     const values = { g: count(lab.generation), n: count(lab.sim.n) };
     $('ride').textContent = t(!playing ? 'fly' : camera.follow ? 'getOff' : 'ride');
-    $('front-play').textContent = t('pause');
     $('front-play').hidden = !playing;
     $('front-when').textContent = !playing ? t('whenPaused', values) : t(this.lapse ? 'whenLapse' : aboard ? 'whenAboard' : 'whenReal', { ...values, i: count(camera.picked + 1) });
     $('front-what').textContent = this.#what(aboard, values, loaded, lab);
@@ -160,7 +161,7 @@ export class Front {
 
   #fastForward() {
     this.target = this.current().lab.generation + LAPSE;
-    this.since = performance.now();
+    this.ran = 0;
     this.show();
   }
 
@@ -252,6 +253,6 @@ export class Front {
       context.fillRect(g * slot, height - tall, mark, tall);
     }
     const say = (v) => local(env.metric.format(v));
-    canvas.setAttribute('aria-label', values.length ? t('stripLive', { first: say(values[0]), now: say(values.at(-1)), g: count(values.length) }) : t('strip'));
+    canvas.setAttribute('aria-label', values.length ? t(values.length === 1 ? 'stripOne' : 'stripLive', { first: say(values[0]), now: say(values.at(-1)), g: count(values.length) }) : t('strip'));
   }
 }
