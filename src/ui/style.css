@@ -250,7 +250,7 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
 #race-top > div { display: flex; align-items: baseline; gap: 18px; }
 #race-speed { color: var(--soft); font-size: 24px; }
 #race-about { color: var(--soft); font-size: 17px; }
-#race-split { position: absolute; top: 20vh; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; white-space: nowrap; text-shadow: 0 0 5px #0d100f, 0 0 16px #0d100f; }
+#race-split { position: absolute; top: 20vh; left: min(max(50%, 680px), 100% - 140px); /* clear of the scoreboard */ transform: translateX(-50%); display: grid; justify-items: center; white-space: nowrap; text-shadow: 0 0 5px #0d100f, 0 0 16px #0d100f; }
 #race-split b { color: var(--own); font: 700 60px/1 Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", system-ui, sans-serif; font-stretch: 75%; }
 #race-split p + p b { font-size: 30px; }
 #race-board { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto minmax(0, 11em) auto minmax(7.5em, auto); gap: 6px 14px; font-size: 20px; text-shadow: 0 0 5px #0d100f, 0 0 5px #0d100f; }
@@ -296,7 +296,7 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
   #race-tools { position: absolute; top: -2px; right: 0; }
   #race-speed { font-size: 18px; }
   #race-about { font-size: 14px; }
-  #race-split { top: 200px; }
+  #race-split { top: 200px; left: 50%; }
   #race-split b { font-size: 46px; }
   #race-actions { column-gap: 18px; }
   #race-actions button { min-height: 48px; font-size: 17px; }
