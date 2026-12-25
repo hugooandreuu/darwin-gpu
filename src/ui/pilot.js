@@ -12,8 +12,9 @@ export const DT = 0.02; // seconds of a step
 export const G = 9.81;
 export const DRAG = 0.35;
 const RATES = [5, 3, 5]; // rad/s of a full order to pitch, yaw and roll
-const CRUISE = 4.2; // m/s with no order to go faster or slower
-const [SLOW, FAST] = [1.2, 8];
+export const CRUISE = 4.2; // m/s with no order to go faster or slower
+const SLOW = 1.2;
+export const FAST = 8;
 const TURN = 2.3; // rad/s
 const CLIMB = 4; // m/s
 const TILT = 1.12; // sideways for each unit upwards, at most: some 48 degrees
@@ -21,7 +22,7 @@ const FLOOR = 0.7; // metres: from here down, it is not allowed to sink
 
 // ── The circuit ─────────────────────────────────────────────────────────────
 
-function hash(a) {
+export function hash(a) {
   let x = a >>> 0;
   x ^= x >>> 16;
   x = Math.imul(x, 0x7feb352d);

@@ -8,10 +8,11 @@ Thousands of little simulated drones learn to fly through rings, by trial and er
 
 ## In 30 seconds
 
-1. **Watch.** The drones start training as soon as the page opens. The first ones barely fly; each generation, the best ones have children with small random changes. This is not a video: it runs on your graphics card. If your system asks for reduced motion, the page waits for you to press play.
-2. **Ride a drone.** The button moves the camera onto one of them.
-3. **Race.** When your best drone completes at least 48 of 64 test circuits, a "Race it" button appears.
-4. **Challenge a friend.** After a race, copy a link and send it. Your friend sees your drone fly and can train one to beat it.
+1. **Fly.** "Fly one yourself" puts you at the controls against the house drone, with keys, mouse, a finger or a gamepad. The first circuit is the same for everybody all day. Win and the next one is waiting: see how many you can win in a row. R starts the lap again and M turns the sound off.
+2. **Watch.** The drones start training as soon as the page opens. The first ones barely fly; each generation, the best ones have children with small random changes. This is not a video: it runs on your graphics card. If your system asks for reduced motion, the page waits for you to press play.
+3. **Ride a drone.** The button moves the camera onto one of them.
+4. **Race.** When your best drone completes at least 48 of 64 test circuits, a "Race it" button appears.
+5. **Challenge a friend.** After a race, copy a link and send it. Your friend sees your drone, or the lap that you flew by hand, and can try to beat it.
 
 ![The front page: the swarm, the number of drones still flying and the history of generations](docs/drone.png)
 
@@ -21,7 +22,7 @@ A race is one lap of 8 rings between your drone and a rival: at first the house 
 
 ![A race between your drone and the house drone](docs/race.png)
 
-"Challenge a friend" makes a link ending in `#race=dg1.…`. The link itself carries the drone's brain (its network weights and which senses and actions it uses), the circuit and, if you type one, your name. All of it is in the part after `#`, which browsers do not send to the server, so the challenge is not stored anywhere by the page. Anyone who has the link can read it. On another graphics card the times may change a little.
+"Challenge a friend" makes a link ending in `#race=dg1.…`. The link itself carries the drone's brain (its network weights and which senses and actions it uses), the circuit and, if you type one, your name. All of it is in the part after `#`, which browsers do not send to the server, so the challenge is not stored anywhere by the page. Your best laps, your streak and the sound setting stay in your browser. Anyone who has the link can read it. On another graphics card the times may change a little.
 
 ## The laboratory
 

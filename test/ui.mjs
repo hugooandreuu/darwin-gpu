@@ -673,6 +673,16 @@ async function pilot() {
   await js(`window.point('pointerdown')`);
   await until('window.flier.run.rings >= 1', 20);
   check(!(await shown('#race-hint')) || /Choque/.test(await text('#race-hint')), 'pilot: after the first ring, nothing covers the race');
+  check((await text('#race-about')) === 'Circuito del día.', `pilot: the first circuit is the one of the day. ${await text('#race-about')}`);
+  await until('window.flier.run.rings >= 2', 30);
+  await until(`!document.querySelector('#race-split').hidden`, 5);
+  await shot('split');
+  check(/^[+−]?\d+,\d\d La casa$/.test(await text('#race-split p')) && /^\d+ km\/h$/.test(await text('#race-speed')), `pilot: at each ring, the time against the other one (${await text('#race-split p')}, ${await text('#race-speed')})`);
+  await tap('m', 'KeyM');
+  const kept = () => js(`JSON.parse(localStorage.getItem('darwin-gpu'))`);
+  check((await kept()).muted === true && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
+  await tap('m', 'KeyM');
+  check((await kept()).muted === false && (await text('#race-sound')) === 'Silenciar', 'pilot: and on again');
   await until('window.flier.run.rings >= 3', 30);
   await shot('mouse-1440x900');
   await phone();
@@ -690,6 +700,9 @@ async function pilot() {
   console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
   check(first.done > 0, `pilot: whoever points at the rings completes the lap (${JSON.stringify(first)})`);
   check((await mains()).split(',').length === 1, `pilot: a single main button at the end (${await mains()})`);
+  const [won, record] = [(await text('#race-title')) === 'Has ganado', await kept()];
+  check(record.laps[0][1].at(-1) === first.done && record.won.length === +won, `pilot: the lap and the streak stay in the browser (${JSON.stringify(record)})`);
+  check((await mains()) === (won ? 'race-other' : 'race-again') && (await text('#race-other')) === (won ? 'Siguiente circuito' : 'Otro circuito'), `pilot: after ${won ? 'winning, the next circuit' : 'losing, the same one again'}`);
   check(!/aprend|learn/i.test(await text('#race')), 'pilot: nobody says that anybody learned');
   await both('end');
   check(await fits(), 'pilot: the end fits');

@@ -1,0 +1,57 @@
+// What stays between visits, and only in this browser: the best laps flown by hand, the circuits won in a row, and whether there is sound.
+import { hash } from './pilot.js';
+
+const PLACE = 'darwin-gpu';
+const KEPT = 200; // circuits
+const DAY = 86400000; // ms
+
+/** The circuit of today: the same one for everybody, and another one at midnight UTC. */
+export const daily = (now = Date.now()) => hash(Math.floor(now / DAY));
+
+export class Records {
+  /** @param storage () => where it is kept, as localStorage. It may not be allowed: then all this lasts as long as the page. */
+  constructor(storage = () => localStorage) {
+    this.storage = storage;
+    let kept = null;
+    try {
+      kept = JSON.parse(storage().getItem(PLACE));
+    } catch {} // not allowed, or not ours
+    const laps = Array.isArray(kept?.laps) ? kept.laps.filter((lap) => Array.isArray(lap?.[1]) && lap[1].every(Number.isInteger)) : [];
+    this.laps = new Map(laps); // circuit → step at which each ring was crossed in the best lap
+    this.won = Array.isArray(kept?.won) ? kept.won : []; // circuits won since the last defeat
+    this.muted = kept?.muted === true;
+  }
+
+  #keep() {
+    try {
+      this.storage().setItem(PLACE, JSON.stringify({ laps: [...this.laps].slice(-KEPT), won: this.won, muted: this.muted }));
+    } catch {} // not allowed, or full
+  }
+
+  /** Writes down a complete lap, if there is no better one on that circuit. */
+  lap(seed, crossed) {
+    if (this.laps.get(seed)?.at(-1) <= crossed.at(-1)) return;
+    this.laps.delete(seed); // so that it goes last, with the newest
+    this.laps.set(seed, [...crossed]);
+    this.#keep();
+  }
+
+  get streak() {
+    return this.won.length;
+  }
+
+  /** The same circuit counts only once. */
+  win(seed) {
+    if (!this.won.includes(seed)) this.won.push(seed);
+    this.#keep();
+  }
+  lose() {
+    this.won = [];
+    this.#keep();
+  }
+
+  mute(muted) {
+    this.muted = muted;
+    this.#keep();
+  }
+}

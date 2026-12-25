@@ -53,11 +53,13 @@
 
   <section id="race" aria-labelledby="race-title" tabindex="-1" hidden>
     <div id="race-top">
-      <p id="race-clock"></p>
+      <div><p id="race-clock"></p><p id="race-speed" aria-hidden="true" hidden></p></div>
       <ol id="race-board"></ol>
-      <button id="race-leave" class="quiet" data-t="raceLeave"></button>
+      <p id="race-about" hidden></p>
+      <div id="race-tools"><button id="race-leave" class="quiet" data-t="raceLeave"></button><button id="race-sound" class="quiet" hidden></button></div>
     </div>
     <p id="race-count" aria-hidden="true" hidden></p>
+    <div id="race-split" aria-hidden="true" hidden><p><b></b> <span></span></p><p><b></b> <span></span></p></div>
     <p id="race-hint" hidden></p>
     <b id="race-arrow" aria-hidden="true" hidden></b>
     <b id="race-stick" aria-hidden="true" hidden><i></i></b>
@@ -69,7 +71,7 @@
         <button id="race-fly"></button>
         <button id="race-train"></button>
         <button id="race-again" class="quiet" data-t="raceAgain"></button>
-        <button id="race-other" class="quiet" data-t="raceOther"></button>
+        <button id="race-other" class="quiet"></button>
         <button id="race-back" class="quiet" data-t="raceLeave"></button>
       </div>
       <form id="race-form" hidden>
