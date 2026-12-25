@@ -115,7 +115,7 @@ export class Renderer {
 
   /** Where a 3D scene keeps its camera. */
   get eye() {
-    return this.memory.find((m) => m.name === EYE.name)?.buffer;
+    return this.memory.find((m) => m.name === EYE.name).buffer;
   }
 
   /** Steps since the last picture, or 0 if what is remembered has nothing to do with this world. Null if it is the same moment. */
@@ -146,7 +146,7 @@ export class Renderer {
    */
   draw(context, camera) {
     const { width, height } = context.canvas;
-    const { x = 0, y = 0, scale = 1, picked, follow } = camera;
+    const { x, y, scale, picked, follow } = camera;
     const data = new ArrayBuffer(80);
     const floats = new Float32Array(data);
     floats.set([width, height, x, y, scale]);

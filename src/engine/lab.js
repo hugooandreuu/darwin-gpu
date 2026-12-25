@@ -5,7 +5,7 @@ import { forward, toJSON, weightCount } from './net.js';
 import { ELITE, fitness, nextParents, rank } from './select.js';
 import { rng } from './rng.js';
 
-export const DEFAULTS = {
+const DEFAULTS = {
   population: 8192,
   hidden: 12,
   seed: 1,
@@ -38,12 +38,10 @@ export class Lab {
    */
   static async create(device, env, options = {}) {
     const o = { ...DEFAULTS, ...options, mutation: { ...DEFAULTS.mutation, ...options.mutation } };
-    const on = (list) => list.filter((x) => x.on !== false).map((x) => x.id);
     // Keep the environment's order: it decides which weight belongs to which input.
     const chosen = (all, ids) => all.filter((x) => ids.includes(x.id)).map((x) => x.id);
-    o.sensors = chosen(env.sensors, o.sensors ?? on(env.sensors));
-    o.actions = chosen(env.actions, o.actions ?? on(env.actions));
-    if (!o.sensors.length || !o.actions.length) throw new Error('Pick at least one sensor and one action');
+    o.sensors = chosen(env.sensors, o.sensors ?? env.sensors.map((x) => x.id));
+    o.actions = chosen(env.actions, o.actions ?? env.actions.map((x) => x.id));
     const lab = new Lab();
     Object.assign(lab, { device, env, options: o, terms: env.rewards.map((r) => r.id) });
     lab.rewards = { ...Object.fromEntries(env.rewards.map((r) => [r.id, r.weight])), ...o.rewards };
@@ -68,7 +66,6 @@ export class Lab {
 
   /** Back to generation zero, with everybody descending from the given brain. */
   startFrom(brain) {
-    if (brain.length !== this.sim.W) throw new Error('That brain does not fit this experiment');
     this.random = rng(this.options.seed);
     this.sim.setWeights(brain);
     this.sim.breed(nextParents(new Uint32Array(this.sim.n), this.options, this.random), this.options.mutation, this.options.seed);
@@ -115,20 +112,14 @@ export class Lab {
     if (epoch !== this.epoch) return null; // restarted meanwhile
     const fit = fitness(totals, terms, this.rewards);
     const order = rank(fit);
-    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
-    const entry = {
-      generation: this.generation,
-      best: fit[order[0]],
-      mean: mean(fit),
-      metric: this.env.metric.of(this.#sum(totals), sim.n * this.heats),
-    };
+    const entry = { metric: this.env.metric.of(this.#sum(totals), sim.n * this.heats) };
     this.history.push(entry);
     const { roots } = this;
     const parents = nextParents(order, o, this.random);
     sim.breed(parents, o.mutation, Math.floor(this.random() * 2 ** 32));
     this.roots = parents.map((p) => roots[p & ~ELITE]);
     // Elites sit untouched in the first slots, best first.
-    this.top = Math.max(1, Math.round(sim.n * o.elite));
+    this.top = parents.filter((p) => p & ELITE).length;
     this.generation++;
     if (this.generation === 1 && this.untaught) this.founders = totals;
     // Everybody starts afresh: a brain must not inherit the luck of whoever had its slot.
@@ -168,7 +159,6 @@ export class Lab {
 
   /** The best brain found so far. */
   async champion(rewards = { ...this.rewards }) {
-    if (!this.top) throw new Error('Finish at least one generation first');
     const { sim, top, roots, untaught } = this;
     const brains = new Float32Array(await sim.read(sim.weights, 0, Math.min(FINALISTS, top) * sim.W * 4));
     const best = await this.#choose(brains, (totals) => fitness(totals, this.terms, rewards).reduce((a, b) => a + b, 0) / sim.n);
@@ -219,7 +209,8 @@ export class Lab {
    *   environment's metric. `first` is null when there is no fair comparison: the ancestor of the
    *   brain is not known, or the first generation already descended from a given one.
    */
-  async evaluate(brain, { worlds = 3, without = [] } = {}) {
+  async evaluate(brain, { without = [] } = {}) {
+    const worlds = 3;
     const { founders } = this; // a restart in the middle forgets them
     const run = async (weights, mask) => {
       let total = 0;

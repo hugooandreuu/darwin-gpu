@@ -17,8 +17,10 @@ try {
 
   const seeds = q.get('seed') ? [+q.get('seed')] : [1, 2, 3];
   const generations = +q.get('gens') || 60;
+  let ran = 0;
   for (const env of environments) {
     if (q.get('env') && q.get('env') !== env.id) continue;
+    ran++;
     for (const seed of seeds) {
       const r = (out[`${env.id} seed ${seed}`] = {});
       const lab = await Lab.create(device, env, { seed });
@@ -110,8 +112,9 @@ try {
       // Same seed, same history. In a shared world the GPU decides who eats first.
       if (!env.world) {
         const twin = await Lab.create(device, env, { seed });
-        while (twin.generation < 5) await twin.tick(1e9);
-        check(JSON.stringify(twin.history) === JSON.stringify(lab.history.slice(0, 5)), `${env.id}, seed ${seed}: not repeatable`);
+        const twinGens = Math.min(5, generations);
+        while (twin.generation < twinGens) await twin.tick(1e9);
+        check(JSON.stringify(twin.history) === JSON.stringify(lab.history.slice(0, twinGens)), `${env.id}, seed ${seed}: not repeatable`);
         twin.destroy();
 
         // Keeping every step on the way gives the same as stopping at each one, also when it takes more than one batch.
@@ -168,6 +171,7 @@ try {
       lab.destroy();
     }
   }
+  check(ran > 0, `no challenge matches env=${q.get('env')}`);
 } catch (e) {
   out.error = String(e.stack || e);
 }

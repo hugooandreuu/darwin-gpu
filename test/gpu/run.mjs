@@ -12,10 +12,9 @@ const finish = async (code) => {
   process.exit(code);
 };
 const server = await serve(0, (url, body) => {
-  if (url !== '/result') return;
   const r = JSON.parse(body);
   console.log(JSON.stringify(r, null, 1));
-  finish(r.failed?.length || r.error ? 1 : 0);
+  finish(r.failed.length || r.error ? 1 : 0);
 });
 const query = process.argv[2] ? `?${process.argv[2]}` : '';
 browser = startChrome({

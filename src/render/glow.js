@@ -92,7 +92,6 @@ export class Glow {
     for (const texture of [picture, ...levels]) texture.destroy();
   }
 
-  /** Spreads the light of a target around it. */
   spread(encoder, { levels, groups }) {
     for (let k = 1; k <= LEVELS; k++) this.#pass(encoder, this.shrink, groups[k - 1], levels[k], 'clear');
     for (let k = LEVELS; k > 1; k--) this.#pass(encoder, this.widen, groups[k], levels[k - 1], 'load');

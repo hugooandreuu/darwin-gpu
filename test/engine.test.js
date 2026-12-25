@@ -22,8 +22,21 @@ test('a brain survives JSON, and broken files are rejected', () => {
   const shape = { inputs: 1, hidden: 1, outputs: 1 };
   const file = toJSON({ env: 'x', shape, sensors: ['s'], actions: ['a'], weights: new Float32Array([1, 2, 3, 4]) });
   assert.deepEqual([...fromJSON(JSON.parse(JSON.stringify(file))).weights], [1, 2, 3, 4]);
-  for (const bad of [null, {}, { ...file, weights: [1] }, { ...file, weights: [1, 2, 3, null] }, { ...file, weights: [1, 2, 3, 1e39] }, { ...file, weights: [1, 2, 3, -3.3e38] }, { ...file, weights: [1, 2, 3, '4'] }, { ...file, shape: { ...shape, hidden: 0 } }, { ...file, sensors: 'smell' }])
-    assert.throws(() => fromJSON(bad));
+  for (const [bad, reason] of [
+    [null, /darwin-gpu brain file/],
+    [{}, /darwin-gpu brain file/],
+    [{ ...file, format: 'other' }, /darwin-gpu brain file/],
+    [{ ...file, env: 1 }, /invalid shape/],
+    [{ ...file, shape: { ...shape, hidden: 0 } }, /invalid shape/],
+    [{ ...file, shape: { ...shape, hidden: 257 }, weights: new Array(weightCount({ inputs: 1, hidden: 257, outputs: 1 })).fill(0) }, /invalid shape/],
+    [{ ...file, sensors: 'smell' }, /sensors or actions/],
+    [{ ...file, weights: [1] }, /wrong number of weights/],
+    [{ ...file, weights: [1, 2, 3, null] }, /not numbers or are too large/],
+    [{ ...file, weights: [1, 2, 3, 1e39] }, /not numbers or are too large/],
+    [{ ...file, weights: [1, 2, 3, -3.3e38] }, /not numbers or are too large/],
+    [{ ...file, weights: [1, 2, 3, '4'] }, /not numbers or are too large/],
+  ])
+    assert.throws(() => fromJSON(bad), reason);
 });
 
 test('fitness weighs each term, and broken scores go last', () => {
@@ -35,6 +48,7 @@ test('fitness weighs each term, and broken scores go last', () => {
 test('elites are kept untouched and everyone else descends from the best', () => {
   const ranking = Uint32Array.from({ length: 100 }, (_, i) => 99 - i);
   const next = nextParents(ranking, { elite: 0.02, parents: 0.1 }, rng(1));
+  assert.equal(next.length, 100);
   assert.deepEqual([...next.slice(0, 2)], [(99 | ELITE) >>> 0, (98 | ELITE) >>> 0]);
   assert.ok(next.slice(2).every((p) => p >= 90 && p < 100));
 });
@@ -42,6 +56,7 @@ test('elites are kept untouched and everyone else descends from the best', () =>
 test('the generator repeats itself from the same seed', () => {
   const [a, b] = [rng(7), rng(7)];
   assert.deepEqual([a(), a(), a.gauss()], [b(), b(), b.gauss()]);
+  assert.notEqual(rng(8)(), rng(7)());
 });
 
 test('state layout follows WGSL alignment', () => {
@@ -70,7 +85,7 @@ for (const env of environments) {
     assert.match(env.state[0][1], /^vec[23]f$/);
     const choice = { sensors: [env.sensors[0].id], actions: [env.actions[0].id], hidden: 4 };
     assert.equal(shapeFor(env, choice).inputs, env.sensors[0].size);
-    assert.ok(sensorLayout(env).size >= env.sensors.length);
+    assert.equal(sensorLayout(env).size, env.sensors.reduce((n, s) => n + s.size, 0));
     assert.doesNotMatch(simWGSL(env, choice), /undefined|NaN/);
   });
 }

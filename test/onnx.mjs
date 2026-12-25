@@ -18,4 +18,5 @@ writeFileSync(json, JSON.stringify({ x, y: x.map((v) => [...forward(shape, weigh
 writeFileSync(onnx, toONNX(toJSON({ env: 'test', shape, sensors: ['a'], actions: ['b'], weights })));
 const r = spawnSync('python', [fileURLToPath(new URL('onnx.py', import.meta.url)), json, onnx], { stdio: 'inherit' });
 rmSync(dir, { recursive: true, force: true });
+if (r.error) console.error(r.error.message);
 process.exit(r.status ?? 1);
