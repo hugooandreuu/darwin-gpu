@@ -1,10 +1,10 @@
 # Darwin GPU
 
-Thousands of little simulated drones learn to fly through rings, by trial and error, right in your web browser.
+Thousands of little simulated drones learn to fly through rings, by trial and error, right in your web browser. Race one yourself.
 
 **[Open darwin-gpu.pages.dev](https://darwin-gpu.pages.dev)**. Nothing to install. It needs a browser with WebGPU.
 
-![A swarm of thousands of drones flying through a circuit of rings](docs/swarm.webp)
+![Flying a drone by hand through the glowing rings, against the house drone](docs/flying.webp)
 
 ## In 30 seconds
 
@@ -13,6 +13,8 @@ Thousands of little simulated drones learn to fly through rings, by trial and er
 3. **Ride a drone.** The button moves the camera onto one of them.
 4. **Race.** When your best drone completes at least 48 of 64 test circuits, a "Race it" button appears.
 5. **Challenge a friend.** After a race, copy a link and send it. Your friend sees your drone, or the lap that you flew by hand, and can try to beat it.
+
+![A swarm of thousands of drones flying through a circuit of rings](docs/swarm.webp)
 
 ![The front page: the swarm, the number of drones still flying and the history of generations](docs/drone.png)
 

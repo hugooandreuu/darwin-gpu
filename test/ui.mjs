@@ -693,10 +693,10 @@ async function pilot() {
   await until(`!document.querySelector('#race-split').hidden`, 5);
   await shot('split');
   check(/^[+−]?\d+,\d\d La casa$/.test(await text('#race-split p')) && /^\d+ km\/h$/.test(await text('#race-speed')), `pilot: at each ring, the time against the other one (${await text('#race-split p')}, ${await text('#race-speed')})`);
-  await tap('m', 'KeyM');
+  await press('m', 77, 'KeyM');
   const kept = () => js(`JSON.parse(localStorage.getItem('darwin-gpu'))`);
   check((await kept()).muted === true && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
-  await tap('m', 'KeyM');
+  await press('m', 77, 'KeyM');
   check((await kept()).muted === false && (await text('#race-sound')) === 'Silenciar', 'pilot: and on again');
   await until('window.flier.run.rings >= 3', 30);
   await shot('mouse-1440x900');
