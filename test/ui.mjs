@@ -620,6 +620,8 @@ async function pilot() {
   const hands = (on) => js(on ? `window.pointing ??= setInterval(() => window.flier && !window.flier.over && window.point(), 15); void 0` : `clearInterval(window.pointing), (window.pointing = null)`);
   const state = () => js('(({ step, run, state }) => ({ step, run, vel: state.vel }))(window.flier)');
 
+  // Keeps at hand the last step of the sound, the one that goes to the speakers: its gain is the volume that is really heard.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `const connect = AudioNode.prototype.connect; AudioNode.prototype.connect = function (to, ...a) { if (to instanceof AudioDestinationNode) window.master = this; return connect.call(this, to, ...a); };` });
   await open('');
   await sleep(1500);
   check((await mains()) === 'fly-it' && (await text('#fly-it')) === 'Pilota tú un dron', 'pilot: from the first second, it is the main thing to do');
@@ -701,7 +703,10 @@ async function pilot() {
   const muted = () => js(`localStorage.getItem('darwin-gpu-muted')`);
   check((await muted()) === 'true' && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
   const inAnotherTab = (value) => js(`localStorage.setItem('darwin-gpu-muted', '${value}'); dispatchEvent(new StorageEvent('storage', { key: 'darwin-gpu-muted' })); [window.race.sound.muted, document.querySelector('#race-sound').textContent].join()`);
-  check((await inAnotherTab(false)) === 'false,Silenciar' && (await inAnotherTab(true)) === 'true,Activar sonido', 'pilot: and also when another tab does it');
+  /** The volume once it is the wanted one, or what it is after 2 s: it moves there in a short ramp, not at once. */
+  const volume = (wanted) => js(`new Promise((ok) => { const end = performance.now() + 2000; const look = () => { const v = window.master.gain.value; Math.abs(v - ${wanted}) < 0.005 || performance.now() > end ? ok(Math.round(v * 100) / 100) : setTimeout(look, 20); }; look(); })`);
+  const there = [await inAnotherTab(false), await volume(0.35), await inAnotherTab(true), await volume(0)].join();
+  check(there === 'false,Silenciar,0.35,true,Activar sonido,0', `pilot: and also when another tab does it, down to the volume (${there})`);
   for (const width of [390, 320]) {
     await size(width, 640, true);
     await sleep(300);
