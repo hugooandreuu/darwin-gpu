@@ -14,15 +14,15 @@ function tabs(count) {
   const before = globalThis.addEventListener;
   for (let me = 0; me < count; me++) {
     globalThis.addEventListener = (_, listener) => (heard[me] = listener);
-    all.push(new Records(() => ({ ...kept, setItem: (key, value) => (kept.getItem(key) !== value && waiting.push([me, key]), kept.setItem(key, value)) })));
+    all.push(new Records(() => ({ ...kept, setItem: (key, value) => (kept.getItem(key) !== value && waiting.push([me, key, value]), kept.setItem(key, value)) })));
   }
   globalThis.addEventListener = before;
   const waiting = [];
-  const listen = () => {
+  const listen = (closed) => {
     for (let turns = 0; waiting.length; turns++) {
       assert.ok(turns < 1000, 'they never agree');
-      const [from, key] = waiting.shift();
-      heard.forEach((listener, me) => me !== from && listener({ key }));
+      const [from, key, newValue] = waiting.shift();
+      heard.forEach((listener, me) => me !== from && me !== closed && listener({ key, newValue }));
     }
   };
   return { all, kept, listen };
@@ -152,6 +152,19 @@ test('Two tabs agree on the best lap, on the newest circuits and on a defeat', (
   listen();
   assert.deepEqual([one.laps.size, one.laps.has(7), one.won, other.won, other.muted], [200, false, [8], [8], true]);
   assert.deepEqual([...one.laps], [...other.laps]);
+});
+
+test('What a tab wrote is not lost if it closes just when another one writes over it', () => {
+  const { all: [one, other], kept, listen } = tabs(2);
+  const before = kept.getItem('darwin-gpu') ?? '';
+  one.lap(7, lap(800));
+  one.win(7);
+  kept.setItem('darwin-gpu', before); // the other one had read before that
+  other.lap(8, lap(700));
+  listen(0);
+  assert.deepEqual([[...other.laps.keys()].sort(), other.won], [[7, 8], [7]]);
+  const later = new Records(() => kept);
+  assert.deepEqual([[...later.laps.keys()].sort(), later.won], [[7, 8], [7]]);
 });
 
 test('A tab tells when another one changes something', () => {

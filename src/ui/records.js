@@ -19,7 +19,7 @@ export const daily = (now = Date.now()) => hash(Math.floor(now / DAY));
 /**
  * Several tabs may write at once, and the last one to write wins. So each tab adds what is kept to what it has, in a way
  * that gives the same in any order, and writes again when another tab leaves out something of its own.
- * Only one that closes at the very moment when another one writes over it may lose its last lap.
+ * What a tab wrote reaches the others with the notice, so it is not lost if it closes just when another one writes over it.
  */
 export class Records {
   /** @param storage () => where it is kept, as localStorage. It may not be allowed: then all this lasts as long as the page. */
@@ -32,8 +32,9 @@ export class Records {
     this.muted = false;
     this.#add();
     this.#listen();
-    globalThis.addEventListener?.('storage', ({ key }) => {
+    globalThis.addEventListener?.('storage', ({ key, newValue }) => {
       if (this.alone) return;
+      if (key === PLACE) this.#add(newValue);
       if (key === PLACE && this.#add() !== this.#text()) this.#keep();
       if (key === QUIET) this.#listen();
       if (key === PLACE || key === QUIET) this.changed?.();
@@ -61,10 +62,8 @@ export class Records {
     this.muted = this.#get(QUIET) === 'true';
   }
 
-  /** Adds what is kept to what this tab has, and returns the text that was kept. */
-  #add() {
-    if (this.alone) return null;
-    const text = this.#get(PLACE);
+  /** Adds what is kept, or what another tab wrote, to what this tab has, and returns that text. */
+  #add(text = this.alone ? null : this.#get(PLACE)) {
     let kept = null;
     try {
       kept = JSON.parse(text);
