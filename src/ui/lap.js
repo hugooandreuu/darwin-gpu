@@ -14,6 +14,7 @@ const JUMP = 1.1; // metres between samples: a restart after a crash, not smooth
 const START = 1.5; // metres from the middle of the start, at most
 const NEAR = 0.05; // metres: the same place, after rounding
 const HOLE = 1.3; // metres from the centre of a ring at the step that crosses it: its hole, and what is lost between samples
+const TURNED = 0.2; // metres that it may be going back by the sample after a ring, if it turns around as it crosses
 const MIN_SPEED = 0.3; // m/s: below this, keep the previous heading
 const ACC_SMOOTH = 0.2;
 const HEADER_FIXED = 4 + 2 + 2; // seed + name length + point count
@@ -148,30 +149,44 @@ export function readLap(text) {
 }
 
 /**
- * Whether a drone could have flown this lap: it starts where its circuit does, goes no faster than a drone, crosses each
- * ring when it says, and after a crash it waits at the last one. A lap put together with care still passes: only flying
- * it again, order by order, would tell.
+ * Whether a drone could have flown this lap: it starts where its circuit does, never needs more push than a drone has,
+ * crosses each ring when it says, and after a crash it waits at the last one. A lap put together with care still passes:
+ * only flying it again, order by order, would tell.
  */
 export function possible({ seed, crossed, points }) {
   const rings = circuit(courseOf(seed));
-  const point = (k) => points.subarray(k * 3, k * 3 + 3);
+  const point = (k) => points.subarray(Math.max(k, 0) * 3, Math.max(k, 0) * 3 + 3); // before the start, it is still
   const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
   const n = points.length / 3;
   const [{ at, axis }] = rings;
   if (apart(point(0), at.map((v, k) => v - 5 * axis[k])) > START) return false;
 
-  for (let k = 0; k + 1 < n; k++) {
-    if (apart(point(k), point(k + 1)) <= JUMP) continue;
+  // After which points it went back to the last ring, however near it was, and waited there.
+  const back = Array.from({ length: n - 1 }, (_, k) => {
     const past = crossed.filter((step) => step <= k * EVERY).length;
     if (apart(point(k + 1), past ? backAt(rings[past - 1]) : point(0)) > NEAR) return false;
     for (let later = k + 2; later <= k + WAIT / EVERY && later < n; later++) if (apart(point(later), point(k + 1)) > NEAR) return false;
+    return true;
+  });
+  for (let k = 0; k + 1 < n; k++) if (!back[k] && apart(point(k), point(k + 1)) > JUMP) return false;
+
+  // What moves a drone is its weight, the air and the push from its back, which is at most twice its weight.
+  for (const far of [1, 2]) {
+    const time = far * EVERY * DT;
+    const most = 2 * G + (2 * QUANT * Math.sqrt(3)) / time ** 2 + 3 * time + 0.1; // with the rounding of three points, and the air between them
+    for (let k = 0; k + far < n; k++) {
+      if (back.slice(Math.max(k - far, 0), k + far).includes(true)) continue;
+      const [a, b, c] = [point(k - far), point(k), point(k + far)];
+      const push = [0, G, 0].map((g, d) => (a[d] - 2 * b[d] + c[d]) / time ** 2 + g + (DRAG * (c[d] - a[d])) / (2 * time));
+      if (!(Math.hypot(...push) <= most)) return false;
+    }
   }
   return crossed.every((step, ring) => {
     const k = Math.ceil(step / EVERY) - 1;
     const [a, b] = [point(k), point(k + 1)];
     const off = rings[ring].at.map((v, c) => a[c] + (b[c] - a[c]) * (step / EVERY - k) - v);
-    const past = dot(off, rings[ring].axis);
-    return Math.abs(past) < 0.3 && Math.hypot(...off) < HOLE && dot(b, rings[ring].axis) > dot(a, rings[ring].axis);
+    const forward = dot(b, rings[ring].axis) - dot(a, rings[ring].axis);
+    return Math.abs(dot(off, rings[ring].axis)) < 0.3 && Math.hypot(...off) < HOLE && forward > -TURNED;
   });
 }
 

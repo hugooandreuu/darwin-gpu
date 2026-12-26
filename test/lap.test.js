@@ -4,10 +4,13 @@ import { stateLayout } from '../src/engine/codegen.js';
 import { rng } from '../src/engine/rng.js';
 import drone from '../src/envs/drone.js';
 import { LinkError } from '../src/ui/link.js';
-import { turned } from '../src/ui/pilot.js';
+import { circuit, courseOf, turned } from '../src/ui/pilot.js';
 import { alphabet, changesOfOneCharacter, decode, fails, LONG_NAME, sign as signed } from './links.mjs';
 import { lapFrom, layLap, possible, readLap, writeLap } from '../src/ui/lap.js';
 import { pointing } from './flying.mjs';
+
+// It crosses its first ring at the step 96 and turns around at once.
+const TURNS_BACK = 'lap1.LAAAAAAAYIYFSnx4aVptEgHUAWoA2f4ABAIABAgCAhAGAhgGABwIACAKACQIASQKACYIACYGAigAACYFAiYLACQTAiAZABodAhQhAA4hAgYjAAMhBAsdChUbEhkZFhsZGh0XHh0XIB8XIiEXJB8XJCEXJiEVJiMXJiEXKCEVJiMXKCEXJiEVKCMXKCEXKCMVKCHCBMcFwgUAAAAAAAAAAAAAAAAABAABDAYDFAoHGBQJGhgLHh4NICANIiINIiINJiQPJCYPJiQNJiYPJiYPKCYPKCgPJiYPKCYPKCYPKCgPKCaKAqkFhQUAAAAAAAAAAAAAAAAAAAAABgIBDgQFFA4HGBQJHBoLHh4NICANIiINJCQPJCQNJiQPJiYPJiYPJiYPKCYPJiYPKCgPKCYPKCYPKCgPKCaOArEFjQUAAAAAAAAAAAAAAAAAAAAACAIBEAYFFBAJGhYJHBoNHh4LIiANIiQPJCINJCQPJiYPJiYPJiYNJiYPKCYPJiYPKCgPKCYPKCYPKCgPKCaQArkFlQUAAAAAAAAAAAAAAAAAAAAACgIDEgoFFhAJGhYLHBwLHh4NHiANGiINGiQNFCIPECYNDCQPCCYPBCYPAiYPASgPASYPAygPBSYPBSYPAygPBSYPASgRAiYRBCYXBiIZCB4dCBgfCBQjBhAlBgwlBAgnBAQnAgEnAgMlAgclAAsjABEfAxUfBRUhAxchBRMjBRElBQsnBQsnAwcnAwcnAQUpAQMpAAMpAAMnAAEpAAEpAgApAAApAgApAAApAgApAgIpAAIpAAIpAQInBQIpCQAnDQMnEQkjFw0fGREbHRcTHxsNHR8FHSECGyMIFSUKESMQDSMQByMUAyEWACMWAh8aBCEaBh0cBh8cBhseCB0gCBkiDhciEhkeEhkcEhsaEB8WDh8UDiMSCCMSCCMOBCcOBCUMACcKACcMAScIAykKAScIAykGASkGAycGASkEAikEDCsEEikIGCcMHCUSHB8WGh0cGBkeFBUgEhEkDA8mCAkmBgcoAgUoAQAqAQIoAwQoAwgoBQwkCxAkDxIiExQkGRYiGxYiHxggHxoiIRgiHxoiGxoiFxwiERogDRoiCRogBRogARogABwiAhogBhogBBwgCBp72Xb0';
 
 const layout = stateLayout(drone.state);
 const words = layout.stride / 4;
@@ -339,6 +342,33 @@ test('a lap that was flown is possible, also with a crash, and still is after tr
   assert.ok(flown > 200 && crashed > 150, `${flown} laps, ${crashed} with a crash`);
 });
 
+test('a lap flown by someone who changes their mind all the time is possible', () => {
+  let state = 5;
+  const random = () => (state = (Math.imul(state, 1103515245) + 12345) >>> 0) / 2 ** 32;
+  let flown = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    let [wish, next] = [{}, 0];
+    const whim = (step) => {
+      if (step >= next) [wish, next] = [random() < 0.1 ? { turn: Math.round(random() * 2 - 1), climb: Math.round(random() * 2 - 1), push: Math.round(random() * 2 - 1) } : {}, step + 5 + Math.floor(random() * 30)];
+      return wish;
+    };
+    const lap = pointing(seed, { push: random() * 2 - 1, whim });
+    if (!lap) continue;
+    flown++;
+    assert.ok(possible(readLap(writeLap(lap))), `seed ${seed}`);
+  }
+  assert.ok(flown > 50, `${flown} laps`);
+});
+
+test('a lap flown in the browser that turns back just after crossing a ring is possible', () => {
+  const lap = readLap(TURNS_BACK);
+  const { axis } = circuit(courseOf(lap.seed))[0];
+  const along = (k) => axis.reduce((sum, v, c) => sum + v * lap.points[k * 3 + c], 0);
+  const after = Math.ceil(lap.crossed[0] / 5);
+  assert.ok(along(after) < along(after - 1), 'by the next sample it is already going back');
+  assert.ok(possible(lap));
+});
+
 test('a lap that no drone could have flown is not possible', () => {
   const lap = pointing(7);
   const { points, crossed } = lap;
@@ -354,6 +384,18 @@ test('a lap that no drone could have flown is not possible', () => {
     'it goes too fast': { seed: 7, crossed: crossed.map((step) => Math.ceil(step / 10) * 5), points: points.filter((_, k) => Math.floor(k / 3) % 2 === 0) },
     'it jumps ahead': { ...lap, points: changed((p) => p.copyWithin(60, 90)) },
   };
+  // In straight lines from ring to ring, at a speed that a drone does reach, but at once.
+  const rings = circuit(courseOf(7));
+  const stops = [Array.from(points.subarray(0, 3)), ...rings.map(({ at }) => at)];
+  const line = [stops[0]];
+  const when = [];
+  for (let k = 0; k < rings.length; k++) {
+    const [a, b] = [stops[k], stops[k + 1]];
+    const parts = Math.ceil(Math.hypot(...b.map((v, c) => v - a[c])) / 0.86);
+    for (let part = 1; part <= parts; part++) line.push(a.map((v, c) => v + ((b[c] - v) * part) / parts));
+    when.push((line.length - 1) * 5);
+  }
+  wrong['straight lines'] = { seed: 7, crossed: when, points: new Float32Array(line.flat()) };
   for (const [why, bad] of Object.entries(wrong)) assert.ok(!possible(bad), why);
   assert.ok(possible(readLap(writeLap(pointing(7, { falls: 200 })))));
   const hurried = pointing(7, { falls: 200 });

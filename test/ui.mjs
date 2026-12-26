@@ -601,6 +601,9 @@ async function pilot() {
     const { Pilot } = await import('/src/ui/pilot.js');
     const advance = Pilot.prototype.advance;
     Pilot.prototype.advance = function (...a) { window.flier = this; window.wish = a[1]; return advance.apply(this, a); };
+    const { Race } = await import('/src/ui/race.js');
+    const frame = Race.prototype.frame;
+    Race.prototype.frame = function (...a) { window.race = this; return frame.apply(this, a); };
     const clamp = (v) => Math.max(-1, Math.min(1, v));
     const hand = (v) => Math.sign(v) * (0.06 + 0.94 * Math.abs(v) ** (2 / 3)); // what the mouse has to say for a turn of v
     window.point = (event = 'pointermove') => {
@@ -695,7 +698,10 @@ async function pilot() {
   check(/^[+−]?\d+,\d\d La casa$/.test(await text('#race-split p')) && /^\d+ km\/h$/.test(await text('#race-speed')), `pilot: at each ring, the time against the other one (${await text('#race-split p')}, ${await text('#race-speed')})`);
   await press('m', 77, 'KeyM');
   const kept = () => js(`JSON.parse(localStorage.getItem('darwin-gpu'))`);
-  check((await kept()).muted === true && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
+  const muted = () => js(`localStorage.getItem('darwin-gpu-muted')`);
+  check((await muted()) === 'true' && (await text('#race-sound')) === 'Activar sonido', 'pilot: M turns the sound off, and it stays so');
+  const inAnotherTab = (value) => js(`localStorage.setItem('darwin-gpu-muted', '${value}'); dispatchEvent(new StorageEvent('storage', { key: 'darwin-gpu-muted' })); [window.race.sound.muted, document.querySelector('#race-sound').textContent].join()`);
+  check((await inAnotherTab(false)) === 'false,Silenciar' && (await inAnotherTab(true)) === 'true,Activar sonido', 'pilot: and also when another tab does it');
   for (const width of [390, 320]) {
     await size(width, 640, true);
     await sleep(300);
@@ -708,7 +714,7 @@ async function pilot() {
   check((await focused()) === 'race' && (await text('#race-title')) === 'Fly one yourself', `pilot: after changing the language, Space is still to fly (${await focused()}, ${await text('#race-title')})`);
   await click('#language');
   await press('m', 77, 'KeyM');
-  check((await kept()).muted === false && (await text('#race-sound')) === 'Silenciar', 'pilot: and on again');
+  check((await muted()) === 'false' && (await text('#race-sound')) === 'Silenciar', 'pilot: and on again');
   await until('window.flier.run.rings >= 3', 30);
   await shot('mouse-1440x900');
   await phone();
@@ -862,7 +868,7 @@ async function link() {
   await ended();
   for (const form of [false, true]) {
     if (form) await click('#race-invite');
-    for (const [width, height] of [[320, 568], [360, 640], [568, 320], [667, 375], [390, 844], [844, 390]]) {
+    for (const [width, height] of [[320, 480], [320, 568], [360, 640], [568, 320], [667, 375], [390, 844], [844, 390], [760, 530], [960, 540]]) {
       await size(width, height, true);
       await sleep(300);
       await shot(`longest-${form ? 'form' : 'end'}-${width}x${height}`);
@@ -873,7 +879,14 @@ async function link() {
         const end = seen('#race-title, #race-why, #race-actions button, #race-form > *').map((e) => [e.id || e.tagName, box(e)]);
         return top.flatMap(([x, a]) => end.filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([y]) => x + ' and ' + y)).join();
       })()`);
-      check(!over && (await fits()), `challenge: at ${width}x${height} the longest name fits${form ? ' with the form open' : ''}. ${over}`);
+      // On the smallest one the form does not fit whole: then it scrolls, and everything can be reached.
+      const scrolls = await js(`(() => {
+        const end = document.querySelector('#race-end');
+        const [box, rows] = [end.getBoundingClientRect(), [...end.querySelectorAll('*')].filter((e) => e.checkVisibility())];
+        if (end.scrollHeight <= end.clientHeight || end.scrollWidth > end.clientWidth || box.top < 0 || box.bottom > innerHeight) return false;
+        return rows.every((e) => { e.scrollIntoView({ block: 'nearest' }); const b = e.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= box.bottom + 1; });
+      })()`);
+      check(!over && ((await fits()) || (form && height === 480 && scrolls)), `challenge: at ${width}x${height} the longest name fits${form ? ' with the form open' : ''}. ${over}`);
     }
   }
   await laptop();

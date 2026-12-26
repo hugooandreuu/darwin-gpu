@@ -6,6 +6,27 @@ const memory = () => {
   const kept = new Map();
   return { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
 };
+
+/** Tabs on the same storage. A tab hears what the others write only when told to, as it happens with two at once. */
+function tabs(count) {
+  const kept = memory();
+  const [heard, all] = [[], []];
+  const before = globalThis.addEventListener;
+  for (let me = 0; me < count; me++) {
+    globalThis.addEventListener = (_, listener) => (heard[me] = listener);
+    all.push(new Records(() => ({ ...kept, setItem: (key, value) => (kept.getItem(key) !== value && waiting.push([me, key]), kept.setItem(key, value)) })));
+  }
+  globalThis.addEventListener = before;
+  const waiting = [];
+  const listen = () => {
+    for (let turns = 0; waiting.length; turns++) {
+      assert.ok(turns < 1000, 'they never agree');
+      const [from, key] = waiting.shift();
+      heard.forEach((listener, me) => me !== from && listener({ key }));
+    }
+  };
+  return { all, kept, listen };
+}
 const lap = (last) => [10, 20, 30, 40, 50, 60, 70, last];
 
 test('The best lap of each circuit stays between visits, and a slower one does not replace it', () => {
@@ -59,7 +80,7 @@ test('Without storage, or with something else written in it, it starts empty and
 test('What does not come from a lap is left out, and the rest stays', () => {
   const storage = memory();
   const good = lap(800);
-  const laps = [[1, good], [-1, good], ['2', good], [3, good.slice(1)], [4, [...good].reverse()], [5, lap(3001)], [6, []]];
+  const laps = [[1, good, 5], [-1, good, 5], ['2', good, 5], [3, good.slice(1), 5], [4, [...good].reverse(), 5], [5, lap(3001), 5], [6, [], 5], [9, good], [10, good, 'x']];
   storage.setItem('darwin-gpu', JSON.stringify({ laps, won: [7, 7, 'x', null, 1.5, 8] }));
   const records = new Records(() => storage);
   assert.deepEqual([...records.laps], [[1, good]]);
@@ -97,4 +118,47 @@ test('When the storage is full, nothing of this visit is lost to what it had bef
   records.lap(8, lap(800));
   assert.deepEqual([...records.laps], [[7, lap(700)], [8, lap(800)]]);
   assert.equal(records.streak, 1);
+});
+
+test('Two tabs that write at the same moment end up with everything, whoever wrote last', () => {
+  for (const last of [0, 1]) {
+    const { all, kept, listen } = tabs(2);
+    // Both read before the other one writes: what the first one wrote is erased.
+    for (let seed = 1; seed <= 90; seed++) for (const me of [last ^ 1, last]) {
+      const text = kept.getItem('darwin-gpu');
+      all[me].lap(seed * 2 + me, lap(800));
+      all[me].win(seed * 2 + me);
+      if (me !== last && text) kept.setItem('darwin-gpu', text);
+    }
+    listen();
+    const after = new Records(() => kept);
+    assert.deepEqual([after.laps.size, after.streak], [180, 180]);
+    for (const tab of all) assert.deepEqual([[...tab.laps], tab.won], [[...after.laps], after.won]);
+  }
+});
+
+test('Two tabs agree on the best lap, on the newest circuits and on a defeat', () => {
+  const { all: [one, other], listen } = tabs(2);
+  one.lap(7, lap(800));
+  one.win(7);
+  other.lap(7, lap(700));
+  listen();
+  other.lose();
+  listen();
+  one.win(8);
+  listen();
+  for (let seed = 100; seed < 300; seed++) (seed % 2 ? one : other).lap(seed, lap(800));
+  one.mute(true);
+  listen();
+  assert.deepEqual([one.laps.size, one.laps.has(7), one.won, other.won, other.muted], [200, false, [8], [8], true]);
+  assert.deepEqual([...one.laps], [...other.laps]);
+});
+
+test('A tab tells when another one changes something', () => {
+  const { all: [one, other], listen } = tabs(2);
+  let told = 0;
+  other.changed = () => told++;
+  one.mute(true);
+  listen();
+  assert.deepEqual([told, other.muted], [1, true]);
 });

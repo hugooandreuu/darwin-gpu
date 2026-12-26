@@ -43,6 +43,12 @@ export class Race {
     this.rival = this.foe = this.house; // the one to beat, and the one in the race on screen, which may be your own AI
     this.records = new Records();
     this.sound = new Sound(this.records.muted);
+    this.records.changed = () => {
+      this.sound.mute(this.records.muted); // from another tab
+      this.show();
+    };
+    const sizes = new ResizeObserver(() => this.#fit());
+    for (const id of ['race', 'race-end']) sizes.observe($(id));
     this.controls = new Controls($('race'), () => this.#hint());
     this.board = [MINE, RIVAL].map((i) => {
       const [name, state] = [el('span', { className: 'name' }), el('span', { className: 'state' })];
@@ -587,6 +593,16 @@ export class Race {
     for (const id of ['race-fly', 'race-again', 'race-other', 'race-train', 'race-invite', 'race-copy']) $(id).className = id === main ? 'main' : id === 'race-copy' ? '' : 'quiet';
     if (main !== 'race-copy' && $('race-actions').firstElementChild !== $(main)) $('race-actions').prepend($(main));
     if (this.flight) this.#tell();
+    this.#fit();
+  }
+
+  /** If at the end there is no room for everything, the scoreboard goes: the title and the line below say who won, and both times. */
+  #fit() {
+    $('race').classList.remove('tight');
+    if ($('race-end').hidden) return;
+    const above = $('race-top').hidden ? document.querySelector('header') : $('race-top');
+    const [top, end] = [above, $('race-title')].map((e) => e.getBoundingClientRect());
+    $('race').classList.toggle('tight', end.top < top.bottom + 8);
   }
 
   #why(winner, how, gap) {

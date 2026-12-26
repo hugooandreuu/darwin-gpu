@@ -17,9 +17,10 @@ export function fly(s, orders) {
 
 /**
  * Whoever only points at the next ring, on the circuit of a seed. At the step `falls` it crashes, and goes back to the last ring.
+ * @param whim (step) => what it wishes instead, now and then: {turn, climb, push}
  * @returns {seed, crossed, points} as in lap.js, or null if it misses a ring
  */
-export function pointing(seed, { push = 0, falls = -1 } = {}) {
+export function pointing(seed, { push = 0, falls = -1, whim = () => ({}) } = {}) {
   const rings = circuit(courseOf(seed));
   const clamp = (v) => Math.max(-1, Math.min(1, v));
   const at = (pos, half) => ({ pos, vel: [0, 0, 0], att: [0, Math.sin(half), 0, Math.cos(half)], spin: [0, 0, 0] });
@@ -27,9 +28,9 @@ export function pointing(seed, { push = 0, falls = -1 } = {}) {
   const start = rings[0].at.map((v, k) => v - rings[0].axis[k] * 5);
   let s = at(start, heading / 2);
   const [path, crossed] = [[s.pos], []];
-  while (crossed.length < rings.length) {
+  while (crossed.length < rings.length || (path.length - 1) % 5) {
     if (path.length > 2000) return null;
-    const ring = rings[crossed.length];
+    const ring = rings[crossed.length] ?? rings.at(-1); // after the last one it flies on until the next sample
     if (path.length === falls) {
       const place = crossed.length ? backAt(rings[crossed.length - 1]) : start;
       heading = Math.atan2(ring.at[0] - place[0], ring.at[2] - place[2]);
@@ -39,17 +40,16 @@ export function pointing(seed, { push = 0, falls = -1 } = {}) {
     }
     const to = ring.at.map((v, k) => v - s.pos[k]);
     const off = Math.atan2(to[0], to[2]) - heading;
-    const wish = { turn: clamp(-2 * Math.atan2(Math.sin(off), Math.cos(off))), climb: clamp(to[1] * 0.6), push };
+    const wish = { turn: clamp(-2 * Math.atan2(Math.sin(off), Math.cos(off))), climb: clamp(to[1] * 0.6), push, ...whim(path.length - 1) };
     heading = steer(heading, wish.turn);
     fly(s, autopilot(s, heading, wish));
     path.push(s.pos);
     const now = s.pos.map((v, k) => v - ring.at[k]);
     const past = (from) => from.reduce((sum, v, k) => sum + v * ring.axis[k], 0);
-    if (past(to) > 0 && past(now) >= 0) {
+    if (crossed.length < rings.length && past(to) > 0 && past(now) >= 0) {
       if (Math.hypot(...now) > 1.1) return null;
       crossed.push(path.length - 1);
     }
   }
-  while ((path.length - 1) % 5) path.push(s.pos);
   return { seed, crossed, points: new Float32Array(path.filter((_, k) => k % 5 === 0).flat()) };
 }
