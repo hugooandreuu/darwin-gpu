@@ -162,3 +162,25 @@ test('A tab tells when another one changes something', () => {
   listen();
   assert.deepEqual([told, other.muted], [1, true]);
 });
+
+test('Two tabs also agree when nothing says which one goes first, or when the largest numbers were kept', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1000 });
+  const { all: [one, other], kept, listen } = tabs(2);
+  other.lap(7, [11, 20, 30, 40, 50, 60, 70, 800]);
+  const theirs = kept.getItem('darwin-gpu');
+  kept.setItem('darwin-gpu', '');
+  one.lap(7, lap(800));
+  kept.setItem('darwin-gpu', theirs);
+  listen();
+  assert.deepEqual([one.laps.get(7), other.laps.get(7)], [lap(800), lap(800)]);
+
+  const most = Number.MAX_SAFE_INTEGER;
+  kept.setItem('darwin-gpu', JSON.stringify({ laps: [[8, lap(800), most]], won: [8], lost: most }));
+  one.lap(9, lap(800));
+  one.lose();
+  listen();
+  other.lap(10, lap(800));
+  listen();
+  assert.deepEqual([[...one.laps], one.won, one.lost], [[...other.laps], other.won, most]);
+  assert.ok(new Records(() => kept).laps.has(9));
+});

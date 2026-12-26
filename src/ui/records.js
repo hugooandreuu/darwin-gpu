@@ -11,12 +11,15 @@ const isSeed = (seed) => Number.isInteger(seed) && seed >= 0 && seed <= 0xffffff
 const isLap = (crossed) => Array.isArray(crossed) && crossed.length === LAP && crossed.every((step, k) => Number.isInteger(step) && step > (crossed[k - 1] ?? 0) && step <= TIME);
 const isCount = (n) => Number.isSafeInteger(n) && n >= 0;
 
+const after = (n) => Math.min(n + 1, Number.MAX_SAFE_INTEGER); // something else may have written the largest one
+
 /** The circuit of today: the same one for everybody, and another one at midnight UTC. */
 export const daily = (now = Date.now()) => hash(Math.floor(now / DAY));
 
 /**
  * Several tabs may write at once, and the last one to write wins. So each tab adds what is kept to what it has, in a way
  * that gives the same in any order, and writes again when another tab leaves out something of its own.
+ * Only one that closes at the very moment when another one writes over it may lose its last lap.
  */
 export class Records {
   /** @param storage () => where it is kept, as localStorage. It may not be allowed: then all this lasts as long as the page. */
@@ -75,10 +78,10 @@ export class Records {
     return text;
   }
 
-  /** Of two laps of a circuit, the fastest stays. If both take the same, the first one that was flown. */
+  /** Of two laps of a circuit, the fastest stays. If both take the same, the first one that was flown, and then any, but the same one in every tab. */
   #best(seed, crossed, when) {
     const mine = this.laps.get(seed);
-    const less = mine ? crossed.at(-1) - mine.at(-1) || when - this.when.get(seed) : -1;
+    const less = mine ? crossed.at(-1) - mine.at(-1) || when - this.when.get(seed) || crossed.reduce((less, step, k) => less || step - mine[k], 0) : -1;
     if (less >= 0) return;
     this.laps.set(seed, [...crossed]);
     this.when.set(seed, when);
@@ -102,7 +105,7 @@ export class Records {
   /** Writes down a complete lap, if there is no better one on that circuit. */
   lap(seed, crossed) {
     this.#add();
-    this.#best(seed, crossed, Math.max(Date.now(), ...[...this.when.values()].map((when) => when + 1)));
+    this.#best(seed, crossed, Math.max(Date.now(), ...[...this.when.values()].map(after)));
     this.#newest();
     this.#keep();
   }
@@ -121,7 +124,7 @@ export class Records {
   lose() {
     this.#add();
     this.won = [];
-    this.lost++;
+    this.lost = after(this.lost);
     this.#keep();
   }
 
