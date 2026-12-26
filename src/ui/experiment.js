@@ -4,28 +4,35 @@ import { count, local, pick, t } from './i18n.js';
 
 const SIZES = [4, 8, 12, 24];
 
+/** What a change costs once there is something trained. */
+export const pendingText = ({ generation: n }) => t(!n ? 'pendingLoaded' : n === 1 ? 'pendingOne' : 'pending', { n: count(n) });
+
 /** Draws the panel for a session. `onBuild(options)` is called when new brains are needed, or with null to give up on the ones it asked for last, `onReward()` when a reward moves. */
 export function showExperiment(session, onBuild, onReward) {
   const { env, lab } = session;
   const { sensors, actions, hidden } = lab.options;
-  const draft = { sensors: [...sensors], actions: [...actions], hidden };
+  // What is chosen and not applied yet lasts as long as the session: the panel is drawn again when the language changes, for one.
+  const draft = (session.draft ??= { sensors: [...sensors], actions: [...actions], hidden });
 
-  const changed = () => {
+  const valid = () => draft.sensors.length > 0 && draft.actions.length > 0;
+  const nothingToLose = () => lab.generation === 0 && !session.loaded;
+  const showPending = () => {
     const now = [draft.sensors, draft.actions, draft.hidden];
     const same = now.every((v, i) => [...[v].flat()].sort().join() === [...[[sensors, actions, hidden][i]].flat()].sort().join());
-    const valid = draft.sensors.length > 0 && draft.actions.length > 0;
-    const nothingToLose = lab.generation === 0 && !session.loaded;
+    $('pending').hidden = same || (valid() && nothingToLose());
+    $('pending-text').textContent = valid() ? pendingText(lab) : t('needOne');
+    $('apply').hidden = !valid();
+  };
+  const changed = () => {
     // Even if it is the same: it may be undoing a change that is still being built.
-    onBuild(valid && nothingToLose ? draft : null);
-    if (valid && nothingToLose) return;
-    $('pending').hidden = same;
-    $('pending-text').textContent = !valid ? t('needOne') : lab.generation ? t('pending', { n: count(lab.generation) }) : t('pendingLoaded');
-    $('apply').hidden = !valid;
+    onBuild(valid() && nothingToLose() ? draft : null);
+    showPending();
   };
   if ($('pending').contains(document.activeElement)) $('experiment-title').focus(); // its button is about to go
-  $('pending').hidden = true;
+  showPending();
   $('apply').onclick = () => onBuild(draft);
   $('undo').onclick = () => {
+    session.draft = null;
     onBuild(null); // it may be waiting for an exam to end
     showExperiment(session, onBuild, onReward);
   };

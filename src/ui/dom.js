@@ -1,3 +1,6 @@
+import { t } from './i18n.js';
+
+export const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const $ = (id) => document.getElementById(id);
 
 /** Creates an element. Children that are strings become text, never HTML. */
@@ -24,6 +27,12 @@ export function choice(box, options, current, onPick) {
       el('button', { 'aria-pressed': String(value === current), onclick: () => onPick(value), 'data-value': value, ...props }, label),
     ),
   );
+}
+/** Copies a link; where that is not allowed, as in some browsers inside other apps, shows it to be copied by hand. Call it straight from the click. */
+export function copy(link, done) {
+  const show = () => prompt(t('copy'), link);
+  if (navigator.clipboard) navigator.clipboard.writeText(link).then(done, show);
+  else show();
 }
 export const press = (box, value) => {
   for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.value === String(value)));

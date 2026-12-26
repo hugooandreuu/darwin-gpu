@@ -1,21 +1,21 @@
 // A drone challenge occupies one URL fragment, with no server-side state.
 import { shapeFor } from '../engine/codegen.js';
-import { LARGEST, weightCount } from '../engine/net.js';
+import { FORMAT, LARGEST, toJSON, weightCount } from '../engine/net.js';
 import drone from '../envs/drone.js';
 
-const PREFIX = 'dg1.';
-const FORMAT = 'darwin-gpu/net@1';
-const MAX_HIDDEN = 64; // Same limit as the brain file importer.
+const KIND = 'dg';
+/** Hidden neurons that a link or a brain file may bring. A link has seven bits for them. */
+export const MAX_HIDDEN = 64;
 // Version 1 assigns bits by identifier and fixes each sensor's width.
 // Keep these assignments even if the challenge adds or rearranges controls.
 const SENSORS = [['ring', 3], ['after', 3], ['velocity', 3], ['level', 3], ['spin', 3]];
 const ACTIONS = [['thrust'], ['pitch'], ['yaw'], ['roll']];
 const HEADER_BYTES = 9;
 const CRC_BYTES = 4;
-const MAX_NAME_BYTES = 768; // Bounds combining sequences while leaving room for 24 multi-code-point emoji.
+export const MAX_NAME_BYTES = 768; // Bounds combining sequences while leaving room for 24 multi-code-point emoji.
 const MAX_NAME_LENGTH = 24;
 const MAX_WEIGHTS = weightCount({ inputs: SENSORS.reduce((sum, [, size]) => sum + size, 0), hidden: MAX_HIDDEN, outputs: ACTIONS.length });
-const MAX_TEXT = PREFIX.length + Math.ceil((HEADER_BYTES + CRC_BYTES + MAX_NAME_BYTES + MAX_WEIGHTS * 4) * 4 / 3);
+const MAX_BYTES = HEADER_BYTES + MAX_NAME_BYTES + MAX_WEIGHTS * 4 + CRC_BYTES;
 const EXACT = 0x80;
 const BITS = 22;
 const SCALE = 2 ** 17;
@@ -25,20 +25,13 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
-/** The code is stable so the caller can translate each reason. */
-export class LinkError extends Error {
-  constructor(code) {
-    super(code);
-    this.name = 'LinkError';
-    this.code = code;
-  }
-}
+/** Its message is a code that never changes, for the caller to translate. */
+export class LinkError extends Error {}
 
 function cleanName(name) {
-  if (typeof name !== 'string' || name.length > MAX_NAME_BYTES) throw new LinkError('damaged');
-  const clean = name.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, '');
+  const clean = name.replace(/[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/gu, '').trim();
   if ([...graphemes.segment(clean)].length > MAX_NAME_LENGTH) throw new LinkError('damaged');
-  return clean;
+  return /[^\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/u.test(clean) ? clean : ''; // a name that nobody can see is no name
 }
 
 function crc32(bytes) {
@@ -51,6 +44,44 @@ function crc32(bytes) {
 }
 
 const encode = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+
+/** The bytes of a name that is fit to travel. */
+export function nameBytes(name) {
+  const bytes = encoder.encode(cleanName(name));
+  if (bytes.length > MAX_NAME_BYTES) throw new LinkError('damaged');
+  return bytes;
+}
+
+export function readName(bytes) {
+  if (bytes.length > MAX_NAME_BYTES) throw new LinkError('damaged');
+  try {
+    return cleanName(decoder.decode(bytes));
+  } catch {
+    throw new LinkError('damaged');
+  }
+}
+
+/** Seals a record whose last four bytes are free, and writes it as text: the kind, its version and unpadded base64url. */
+export function sealLink(kind, bytes) {
+  const end = bytes.length - CRC_BYTES;
+  new DataView(bytes.buffer).setUint32(end, crc32(bytes.subarray(0, end)), true);
+  return `${kind}1.${encode(bytes)}`;
+}
+
+/** The record inside a link, or a LinkError. It ends at `end`, where the checksum begins. */
+export function openLink(text, kind, maxBytes) {
+  if (!text.startsWith(kind)) throw new LinkError('notChallenge');
+  const [head, payload] = [text.slice(0, kind.length + 2), text.slice(kind.length + 2)];
+  if (payload.length > Math.ceil((maxBytes * 4) / 3)) throw new LinkError('damaged');
+  if (head !== `${kind}1.`) throw new LinkError(/^\d+\./.test(text.slice(kind.length)) ? 'unknownVersion' : 'notChallenge');
+  if (/[^\w-]/.test(payload) || payload.length % 4 === 1) throw new LinkError('damaged');
+  const bytes = Uint8Array.from(atob(payload.replace(/-/g, '+').replace(/_/g, '/')), (char) => char.charCodeAt(0));
+  const end = bytes.length - CRC_BYTES;
+  if (end < 0 || encode(bytes) !== payload) throw new LinkError('damaged');
+  const view = new DataView(bytes.buffer);
+  if (view.getUint32(end, true) !== crc32(bytes.subarray(0, end))) throw new LinkError('damaged');
+  return { bytes, view, end };
+}
 
 function maskFor(ids, table) {
   if (!Array.isArray(ids) || !ids.length || ids.length > table.length) throw new LinkError('mismatch');
@@ -122,7 +153,7 @@ function unpackWeights(bytes, count) {
  * uint32 seed, name, weights, CRC-32 of preceding bytes]. Integers and floats are little-endian.
  * Training metadata is omitted. Wide weights use Float32 to preserve sensitive cancellations.
  */
-export function writeLink(brain, { seed, name = '' } = {}) {
+export function writeLink(brain, { seed, name = '' }) {
   if (brain?.format !== FORMAT) throw new LinkError('damaged');
   if (brain.env !== drone.id) throw new LinkError('mismatch');
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new LinkError('damaged');
@@ -143,42 +174,27 @@ export function writeLink(brain, { seed, name = '' } = {}) {
     const value = Math.round(weight * SCALE);
     if (value < -SIGN || value >= SIGN) exact = true;
   }
-  const nameBytes = encoder.encode(cleanName(name));
-  if (nameBytes.length > MAX_NAME_BYTES) throw new LinkError('damaged');
-  const start = HEADER_BYTES + nameBytes.length;
+  const title = nameBytes(name);
+  const start = HEADER_BYTES + title.length;
   const end = start + weightBytes(weights.length, exact);
   const bytes = new Uint8Array(end + CRC_BYTES);
   const view = new DataView(bytes.buffer);
   bytes.set([shape.hidden | (exact ? EXACT : 0), sensorMask, actionMask]);
-  view.setUint16(3, nameBytes.length, true);
+  view.setUint16(3, title.length, true);
   view.setUint32(5, seed, true);
-  bytes.set(nameBytes, HEADER_BYTES);
+  bytes.set(title, HEADER_BYTES);
   if (exact) {
     weights.forEach((value, i) => view.setFloat32(start + 4 * i, value, true));
   } else {
     packWeights(bytes.subarray(start, end), weights);
   }
-  view.setUint32(end, crc32(bytes.subarray(0, end)), true);
-  return PREFIX + encode(bytes);
+  return sealLink(KIND, bytes);
 }
 
-/** Reads a fragment with or without the leading #, or throws LinkError. */
+/** Reads a fragment without its leading #, or throws LinkError. */
 export function readLink(text) {
-  if (typeof text !== 'string') throw new LinkError('notChallenge');
-  const hash = text.startsWith('#') ? 1 : 0;
-  if (!text.startsWith('dg', hash)) throw new LinkError('notChallenge');
-  if (text.length > MAX_TEXT + hash) throw new LinkError('damaged');
-  const fragment = text.slice(hash);
-  if (!fragment.startsWith(PREFIX)) throw new LinkError(/^dg\d+\./.test(fragment) ? 'unknownVersion' : 'notChallenge');
-  const payload = fragment.slice(PREFIX.length);
-  if (!payload || /[^\w-]/.test(payload) || payload.length % 4 === 1) throw new LinkError('damaged');
-  const binary = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
-  if (bytes.length < HEADER_BYTES + CRC_BYTES || encode(bytes) !== payload) throw new LinkError('damaged');
-  const view = new DataView(bytes.buffer);
-  const end = bytes.length - CRC_BYTES;
-  if (view.getUint32(end, true) !== crc32(bytes.subarray(0, end))) throw new LinkError('damaged');
-
+  const { bytes, view, end } = openLink(text, KIND, MAX_BYTES);
+  if (end < HEADER_BYTES) throw new LinkError('damaged');
   const [flags, sensorMask, actionMask] = bytes;
   const exact = Boolean(flags & EXACT);
   const hidden = flags & ~EXACT;
@@ -186,20 +202,12 @@ export function readLink(text) {
   const actions = idsFor(actionMask, ACTIONS, drone.actions);
   const shape = challengeShape(sensors, actions, hidden);
   const count = weightCount(shape);
-  const nameLength = view.getUint16(3, true);
-  if (nameLength > MAX_NAME_BYTES) throw new LinkError('damaged');
-  const start = HEADER_BYTES + nameLength;
+  const start = HEADER_BYTES + view.getUint16(3, true);
   if (end !== start + weightBytes(count, exact)) throw new LinkError('damaged');
-  let rawName;
-  try {
-    rawName = decoder.decode(bytes.subarray(HEADER_BYTES, start));
-  } catch {
-    throw new LinkError('damaged');
-  }
-  const name = cleanName(rawName);
+  const name = readName(bytes.subarray(HEADER_BYTES, start));
   const weights = exact ? Array.from({ length: count }, (_, i) => view.getFloat32(start + 4 * i, true))
     : unpackWeights(bytes.subarray(start, end), count);
-  if (!weights.every((weight) => Number.isFinite(weight) && Math.abs(weight) <= LARGEST)) throw new LinkError('damaged');
-  const brain = { format: FORMAT, env: drone.id, shape, sensors, actions, weights, meta: {} };
+  if (!weights.every((weight) => Math.abs(weight) <= LARGEST)) throw new LinkError('damaged');
+  const brain = toJSON({ env: drone.id, shape, sensors, actions, weights });
   return { brain, seed: view.getUint32(5, true), name };
 }

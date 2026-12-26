@@ -9,11 +9,11 @@ export default {
     es: 'Comparten un mundo y compiten por la misma comida. Nadie les dice cómo encontrarla.',
   },
   episode: 1800,
-  bounds: [0, 0, G, G], // the world wraps around
+  bounds: [0, 0, G, G],
   wraps: true,
 
   // `pos` is required in every environment and must come first.
-  state: [['pos', 'vec2f'], ['dir', 'f32'], ['speed', 'f32'], ['hue', 'f32'], ['fed', 'f32']],
+  state: [['pos', 'vec2f'], ['dir', 'f32'], ['hue', 'f32'], ['fed', 'f32']],
 
   sensors: [
     { id: 'smellFood', size: 3, label: { en: 'Smell food', es: 'Oler comida' }, hint: { en: 'Left, ahead and right', es: 'Izquierda, delante y derecha' } },
@@ -82,7 +82,7 @@ fn cell(p:vec2f)->u32{let q=vec2u(vec2i(floor(p))&vec2i(i32(G)-1));return q.y*G+
 }
 fn env_init(i:u32,seed:u32)->S{
   let r=hash2(seed,i);
-  return S(vec2f(unit(hash(r+1u)),unit(hash(r+2u)))*f32(G),unit(hash(r+3u))*6.2831853,0.0,unit(hash(r+4u)),0.0);
+  return S(vec2f(unit(hash(r+1u)),unit(hash(r+2u)))*f32(G),unit(hash(r+3u))*6.2831853,unit(hash(r+4u)),0.0);
 }
 fn env_sense(i:u32,s:S)->Obs{
   var o:Obs; let now=G*G-(p.step&1u)*G*G;
@@ -100,7 +100,7 @@ fn env_step(i:u32,s:ptr<function,S>,a:Act,r:ptr<function,Rew>)->bool{
   let before=cell((*s).pos); let dir=(*s).dir+0.35*a[0]; let speed=0.25*(a[1]+1.0);
   let next=((*s).pos+speed*vec2f(cos(dir),sin(dir))+f32(G))%f32(G);
   let c=cell(next); let what=atomicLoad(&grid[c]);
-  (*s).dir=dir%6.2831853; (*s).speed=speed; (*s).fed*=0.96;
+  (*s).dir=dir%6.2831853; (*s).fed*=0.96;
   let free=what!=3u||atomicLoad(&grid[before])==3u; // who is already inside a wall can walk out
   if(free){(*s).pos=next;}
   if(what==1u||what==2u){

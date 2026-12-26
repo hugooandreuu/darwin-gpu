@@ -31,7 +31,6 @@ export class Video {
     return Math.floor((performance.now() - this.since) / 1000);
   }
 
-  /** Draws one frame. `texts` is {title, generation, chart}. */
   frame(now, renderer, camera, { title, generation, chart }) {
     if (now - this.last < 1000 / FPS - 4) return;
     this.last = now;

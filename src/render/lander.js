@@ -7,7 +7,7 @@ export default {
     { vertex: 'chosen', fragment: 'rocket' },
   ],
   /** The whole flight always fits: this scene has no camera to move. */
-  fit: (width, height) => ({ x: 0, y: 1.48, scale: Math.min(width / 3, height / 3.4) }),
+  fit: (width, height) => ({ x: 0, y: 1.65, scale: Math.min(width / 4.5, height / 3.9) }),
 
   async positions(lab) {
     const { stride, at } = lab.sim.layout;

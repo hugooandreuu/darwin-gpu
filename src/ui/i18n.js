@@ -38,11 +38,45 @@ const texts = {
   },
   aboardKey: { es: 'El aro verde es el siguiente. Las chispas rojas son choques.', en: 'The green ring is the next one. The red sparks are crashes.' },
   strip: { es: 'Aros seguidos de cada generación. Todavía no ha terminado ninguna.', en: 'Rings in a row of each generation. None has finished yet.' },
+  stripOne: { es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera.', en: 'Rings in a row of each generation, on average per attempt: {first} in the first one.' },
   stripLive: {
     es: 'Aros seguidos de cada generación, de media por intento: {first} en la primera y {now} en la última, tras {g} generaciones.',
     en: 'Rings in a row of each generation, on average per attempt: {first} in the first one and {now} in the last one, after {g} generations.',
   },
 
+  flyIt: { es: 'Pilota tú un dron', en: 'Fly one yourself' },
+  flyKeys: { es: 'Flechas o WASD: girar, subir y bajar. Espacio acelera y Mayús frena.', en: 'Arrows or WASD: turn, climb and dive. Space speeds up and Shift slows down.' },
+  flyMouse: { es: 'Mueve el ratón hacia donde quieras ir. Clic acelera y clic derecho frena.', en: 'Move the mouse where you want to go. Click speeds up and right click slows down.' },
+  flyTouch: { es: 'Apoya el dedo y arrástralo hacia donde quieras ir. Con otro dedo, acelera.', en: 'Put a finger down and drag it where you want to go. A second finger speeds up.' },
+  flyPad: { es: 'Palanca izquierda: girar, subir y bajar. Gatillo derecho acelera y el izquierdo frena.', en: 'Left stick: turn, climb and dive. Right trigger speeds up and the left one slows down.' },
+  flyBack: { es: 'Choque o aro perdido: sigues desde el último aro.', en: 'A crash or a missed ring: you go on from the last ring.' },
+  flyBackStart: { es: 'Choque o aro perdido: sales otra vez.', en: 'A crash or a missed ring: you set off again.' },
+  flyYou: { es: 'Tú', en: 'You' },
+  flyOwn: { es: 'Tu IA', en: 'Your AI' },
+  flyWon: { es: 'Has ganado', en: 'You win' },
+  flyOwnWon: { es: 'Gana tu IA', en: 'Your AI wins' },
+  flyOnlyYou: { es: 'Acabas la vuelta en {a} s, y el otro no la acaba.', en: 'You complete the lap in {a} s, and the other one does not.' },
+  flyOnlyThem: { es: 'Acaba la vuelta en {a} s. Tú no has llegado en {limit} s.', en: 'It completes the lap in {a} s. You did not in {limit} s.' },
+  flyFurther: { es: 'Nadie acaba la vuelta. Aros: {r} a {q}.', en: 'Nobody completes the lap. Rings: {r} to {q}.' },
+  flyTie: { es: 'Nadie acaba la vuelta, y lleváis los mismos aros: {r}.', en: 'Nobody completes the lap, and you have the same rings: {r}.' },
+  flyCrashes: { es: 'Choques: {n}.', en: 'Crashes: {n}.' },
+  flyBest: { es: 'Tu mejor vuelta aquí: {s} s.', en: 'Your best lap here: {s} s.' },
+  flyRecord: { es: 'Mejoras tu marca en {s} s.', en: 'You beat your best by {s} s.' },
+  flyStreak: { es: 'Llevas {n} circuitos seguidos ganados a la casa.', en: 'That is {n} circuits in a row won against the house.' },
+  flyStreakOver: { es: 'Se acaba tu racha de {n}.', en: 'Your streak of {n} ends here.' },
+  flyStreakNow: { es: 'Racha: {n}.', en: 'Streak: {n}.' },
+  flyDay: { es: 'Circuito del día.', en: 'Circuit of the day.' },
+  flyNext: { es: 'Siguiente circuito', en: 'Next circuit' },
+  flyYourBest: { es: 'Tu mejor vuelta', en: 'Your best lap' },
+  soundOn: { es: 'Activar sonido', en: 'Sound on' },
+  soundOff: { es: 'Silenciar', en: 'Mute' },
+  flyAgainstOwn: { es: 'Pilota contra tu IA', en: 'Fly against your AI' },
+  flyAgainst: { es: 'Pilota contra {name}', en: 'Fly against {name}' },
+  flyAgainstHouse: { es: 'Pilota contra la casa', en: 'Fly against the house' },
+  flyAgainstNobody: { es: 'Pilota contra tu rival', en: 'Fly against your rival' },
+  flyShareText: { es: 'He pilotado un dron por este circuito en {s} s. ¿Lo haces en menos?', en: 'I flew a drone around this circuit in {s} s. Can you beat that?' },
+  flyCarries: { es: 'Lleva tu vuelta y este circuito.', en: 'It carries your lap and this circuit.' },
+  flyTheirLap: { es: 'Esta es su vuelta, pilotada a mano, en el circuito de la carrera.', en: 'This is their lap, flown by hand, on the circuit of the race.' },
   raceGo: { es: 'Echar una carrera', en: 'Race it' },
   raceNeeds: { es: 'Tu dron compite cuando acabe {need} de {all} circuitos.', en: 'Your drone can race once it completes {need} of {all} circuits.' },
   raceSoFar: { es: 'Ya acaba {laps}.', en: 'So far: {laps}.' },
@@ -88,7 +122,7 @@ const texts = {
   raceItsDrone: { es: 'Este es su dron, en el circuito de la carrera.', en: 'This is their drone, on the circuit of the race.' },
   raceItDoes: { es: 'Lo acaba en {s} s.', en: 'It completes it in {s} s.' },
   raceItCrashes: { es: 'Se estrella. Aros que cruza antes: {r}.', en: 'It crashes. Rings crossed before that: {r}.' },
-  raceItIsLost: { es: 'No llega a acabarlo. Aros que cruza: {r}.', en: 'It does not complete it. Rings crossed: {r}.' },
+  raceItIsLost: { es: 'No llega a acabarlo en {limit} s. Aros que cruza: {r}.', en: 'It does not complete it in {limit} s. Rings crossed: {r}.' },
   raceTrainYours: { es: 'Entrena el tuyo', en: 'Train yours' },
 
   challenge: { es: 'Elige un reto', en: 'Pick a challenge' },
@@ -164,6 +198,10 @@ const texts = {
   prize: { es: 'premio', en: 'prize' },
   penalty: { es: 'castigo', en: 'penalty' },
   ignored: { es: 'da igual', en: 'ignored' },
+  pendingOne: {
+    es: 'Ese cambio necesita cerebros nuevos: se pierde la generación entrenada.',
+    en: 'That change needs new brains: the trained generation will be lost.',
+  },
   pending: {
     es: 'Ese cambio necesita cerebros nuevos: se pierden las {n} generaciones entrenadas.',
     en: 'That change needs new brains: the {n} trained generations will be lost.',
@@ -228,6 +266,7 @@ const texts = {
 
   keep: { es: 'Llévatela', en: 'Take it with you' },
   keepNote: { es: 'JSON para volver a cargarla aquí; ONNX para usarla en tus programas.', en: 'JSON to load it back here; ONNX to use it in your own programs.' },
+  eraseOne: { es: 'Se borrará la generación entrenada de «{env}». ¿Seguir?', en: 'The generation trained in “{env}” will be erased. Go on?' },
   erase: { es: 'Se borrarán las {n} generaciones entrenadas de «{env}». ¿Seguir?', en: 'The {n} generations trained in “{env}” will be erased. Go on?' },
   eraseLoaded: { es: 'Se quitará el cerebro que has cargado en «{env}». ¿Seguir?', en: 'The brain you loaded in “{env}” will be removed. Go on?' },
   load: { es: 'Cargar un JSON', en: 'Load a JSON' },
@@ -263,7 +302,7 @@ const texts = {
   reload: { es: 'Recargar la página', en: 'Reload the page' },
 };
 
-export let language = navigator.language?.toLowerCase().startsWith('es') ? 'es' : 'en';
+export let language = navigator.language.toLowerCase().startsWith('es') ? 'es' : 'en';
 export const setLanguage = (l) => (language = l);
 
 /** Text for `key`, with {placeholders} filled in. */
@@ -278,6 +317,7 @@ export const count = (n) => n.toLocaleString(language, { useGrouping: 'always' }
 
 export function translatePage() {
   document.documentElement.lang = language;
+  document.getElementById('language').lang = language === 'es' ? 'en' : 'es'; // it is written in the other one
   for (const e of document.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
   for (const e of document.querySelectorAll('[data-label]')) e.setAttribute('aria-label', t(e.dataset.label));
 }

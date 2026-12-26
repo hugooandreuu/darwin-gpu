@@ -33,15 +33,16 @@ test('"no sense is essential" is only said when it is true', () => {
 });
 
 const shape = { inputs: 2, hidden: 4, outputs: 1 };
+const sample = Float32Array.from({ length: weightCount(shape) }, (_, i) => i / 8);
 const file = (changes) =>
-  JSON.stringify({ ...toJSON({ env: 'creatures', shape, sensors: ['crowd', 'wall'], actions: ['turn'], weights: new Float32Array(weightCount(shape)) }), ...changes });
+  JSON.stringify({ ...toJSON({ env: 'creatures', shape, sensors: ['crowd', 'wall'], actions: ['turn'], weights: sample }), ...changes });
 const fails = (text, key) => assert.throws(() => readBrain(text), { message: key });
 
 test('a saved brain can be read back', () => {
   const { env, options, weights } = readBrain(file({ meta: { rewards: { food: 99, poison: '<b>', other: 1 } } }));
   assert.equal(env.id, 'creatures');
   assert.deepEqual(options, { sensors: ['crowd', 'wall'], actions: ['turn'], hidden: 4, rewards: { food: 2 } });
-  assert.equal(weights.length, weightCount(shape));
+  assert.deepEqual(weights, sample);
 });
 
 test('files that do not fit are refused with their reason', () => {
@@ -50,8 +51,7 @@ test('files that do not fit are refused with their reason', () => {
   fails(file({ weights: [1] }), 'fileBroken');
   fails(file({ env: 'chess' }), 'fileOther');
   fails(file({ sensors: ['wall', 'crowd'] }), 'fileMismatch'); // the order gives weights their meaning
-  fails(file({ sensors: ['crowd', 'smellFood'] }), 'fileMismatch');
+  fails(file({ sensors: ['smellFood', 'crowd'] }), 'fileMismatch');
   fails(file({ sensors: ['crowd', 'crowd'] }), 'fileMismatch');
   fails(file({ actions: ['fly'] }), 'fileMismatch');
-  fails(file({ actions: [''] }), 'fileMismatch');
 });

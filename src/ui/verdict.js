@@ -9,7 +9,7 @@ const GAP = 0.1; // differences under 10% are treated as noise
  *   `learned` when it also beats the best of the first generation: choosing among thousands of random
  *   brains may be enough to beat chance. `steady` when blocking any one sense changes nothing
  */
-export function verdict({ champion, random, first = null, without }, margin = 0) {
+export function verdict({ champion, random, first, without }, margin = 0) {
   const above = champion > random * (1 + GAP) + 0.01;
   const level = above ? (champion - random >= margin ? 'better' : 'slight') : champion < random * (1 - GAP) - 0.01 ? 'worse' : 'same';
   const ranked = Object.entries(without).sort((a, b) => a[1] - b[1]);

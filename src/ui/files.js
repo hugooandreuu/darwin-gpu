@@ -2,8 +2,7 @@
 import { fromJSON } from '../engine/net.js';
 import { shapeFor } from '../engine/codegen.js';
 import { environments } from '../envs/index.js';
-
-const MAX_HIDDEN = 64;
+import { MAX_HIDDEN } from './link.js';
 
 export function download(data, name, type) {
   const url = URL.createObjectURL(new Blob([data], { type }));

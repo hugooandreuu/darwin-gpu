@@ -44,26 +44,27 @@ export function judge(a, b) {
   return { winner: beats(a.rings, b.rings), how: 'further', gap: 0 };
 }
 
-/** The step at which a run is over. */
-export const over = ({ done, out }) => done || out || LIMIT;
+/** The step at which a run is over, when there are `limit` to complete the lap. */
+export const over = ({ done, out }, limit) => done || out || limit;
 
 /** How many times faster than real the race goes at one step: nobody has to wait long for whoever comes far behind, and it still gets where the result says. */
-export function haste(runs, at) {
+export function haste(runs, at, limit) {
   const first = Math.min(...runs.map((run) => run.done || Infinity));
-  return at >= first + PATIENCE && at < Math.max(...runs.map(over)) ? HURRY : 1;
+  return at >= first + PATIENCE && at < Math.max(...runs.map((run) => over(run, limit))) ? HURRY : 1;
 }
 
 /**
  * Flies some brains at once, all of them from the same start on the circuit of `seed`, and keeps every step.
  * They do not touch each other. It has a world of its own: nothing of what is being trained takes part in it.
+ * @param limit steps that they have to complete the lap
  * @param wanted () => whether somebody still waits for it. If not, it stops halfway and resolves to null.
- * @returns {layout, count, last, states, runs: [{done, out, rings, crossed}]}, where `crossed` is the step of each ring
+ * @returns {layout, count, limit, last, states, runs: [{done, out, rings, crossed}]}, where `crossed` is the step of each ring
  */
-export async function fly(device, env, brains, seed, wanted = () => true) {
+export async function fly(device, env, brains, seed, limit, wanted) {
   const hidden = Math.max(...brains.map((b) => b.shape.hidden));
   const count = brains.length;
   const sim = await Sim.create(device, env, { population: count, ...everything(env, hidden) });
-  const last = LIMIT + AFTER;
+  const last = limit + AFTER;
   const track = device.createBuffer({ size: sim.buffers.state.size * (last + 1), usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
   try {
     sim.setWeights(Float32Array.from(brains.flatMap((b) => [...widen(b, env, hidden)])));
@@ -77,7 +78,7 @@ export async function fly(device, env, brains, seed, wanted = () => true) {
       await device.queue.onSubmittedWorkDone();
     }
     const states = await sim.read(track);
-    return { layout: sim.layout, count, last, states, runs: brains.map((_, i) => follow(states, sim.layout, count, i)) };
+    return { layout: sim.layout, count, limit, last, states, runs: brains.map((_, i) => follow(states, sim.layout, count, i, limit)) };
   } finally {
     sim.destroy();
     track.destroy();
@@ -85,18 +86,18 @@ export async function fly(device, env, brains, seed, wanted = () => true) {
 }
 
 /** What one of them did. A crash shows as another circuit: whoever crashes sets off again somewhere else. */
-export function follow(states, { stride, at }, count, i) {
+export function follow(states, { stride, at }, count, i, limit) {
   const whole = new Uint32Array(states);
   const steps = whole.length / ((count * stride) / 4);
   const get = (step, field) => whole[((step * count + i) * stride + at[field]) / 4];
   const run = { done: 0, out: 0, rings: 0, crossed: [] };
   for (let step = 1; step < steps; step++) {
     if (get(step, 'course') !== get(0, 'course')) {
-      if (!run.done && step <= LIMIT) run.out = step;
+      if (!run.done && step <= limit) run.out = step;
       run.gone = step; // from here on, what the track holds is another attempt
       break;
     }
-    if (run.done || step > LIMIT) continue;
+    if (run.done || step > limit) continue;
     for (const rings = get(step, 'ring'); run.rings < rings; run.rings++) run.crossed.push(step);
     if (run.rings >= LAP) run.done = step;
   }

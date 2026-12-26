@@ -3,7 +3,8 @@
 // no library here. Field numbers come from onnx.proto3.
 import { offsets } from './net.js';
 
-const varint = (n) => {
+/** A whole number in seven bits per byte, the lowest first. */
+export const varint = (n) => {
   const out = [];
   do {
     out.push((n & 0x7f) | (n > 0x7f ? 0x80 : 0));

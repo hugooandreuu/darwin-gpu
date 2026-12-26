@@ -41,7 +41,7 @@ struct Creature { @builtin(position) at:vec4f, @location(0) uv:vec2f, @location(
   o.at=clip(place(s.pos)+ahead*uv.x*half.x+vec2f(-ahead.y,ahead.x)*uv.y*half.y);
   o.uv=uv; o.soft=1.5/half.y;
   let skin=mix(vec3f(1.0,0.45,0.08),vec3f(1.0,0.73,0.36),s.hue);
-  o.colour=mix(skin,select(POISON,vec3f(1.0,0.98,0.86),s.fed>0.0),min(abs(s.fed),1.0));
+  o.colour=mix(skin,select(POISON,vec3f(1.0,0.98,0.86),s.fed>0.0),abs(s.fed));
   return o;
 }
 @fragment fn body(c:Creature)->@location(0) vec4f{

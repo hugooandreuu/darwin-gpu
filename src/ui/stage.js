@@ -1,5 +1,5 @@
 // The world on screen: camera, pointer, touch and keyboard.
-import { $, choice, press } from './dom.js';
+import { $, calm, choice, press } from './dom.js';
 import { CALMER, SWAY, between, eyeOf, fit, orbit, pickAt, within } from '../render/space.js';
 import { pick, t } from './i18n.js';
 
@@ -9,7 +9,6 @@ const REACH = 40; // how far from a drone a tap still picks it, in CSS pixels
 const canvas = $('view');
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 const wrap = (v, size) => ((v % size) + size) % size;
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const REST = 8000; // ms without anybody touching the camera until it moves on its own
 const BOARDING = 900; // ms to get from the view of everybody to right behind one of them, or back
 // They are all born in one point. On the front page the camera waits there, this many metres away, and backs off as they
@@ -20,12 +19,12 @@ const smooth = (k) => k * k * (3 - 2 * k);
 
 export class Stage {
   /**
-   * @param current () => session; @param onPick (agent) => void; @param onPause () => void
+   * @param current () => session; @param onPick (agent) => void; @param onLeave () => void, when nobody is followed any more; @param onPause () => void
    * @param rooms () => where the scene may be, in CSS pixels from the middle of the picture, or null if there is no text on it:
    * {far, texts, near}, the part for the whole scene, the texts in it to go around, and the parts to choose from for following somebody
    */
-  constructor({ current, onPick, onPause, rooms }) {
-    Object.assign(this, { current, onPick, onPause, rooms, tool: LOOK, held: -REST, drawn: 0, step: 0, aboard: 0 });
+  constructor({ current, onPick, onLeave, onPause, rooms }) {
+    Object.assign(this, { current, onPick, onLeave, onPause, rooms, tool: LOOK, held: -REST, drawn: 0, step: 0, aboard: 0 });
     this.context = canvas.getContext('webgpu');
     new ResizeObserver(() => this.#resize()).observe(canvas);
 
@@ -71,7 +70,7 @@ export class Stage {
   /** On the front page, the first second goes from right in front of where they are born to the whole scene. */
   #opening({ birth, far }) {
     const { lab, renderer } = this.current();
-    const left = calm.matches || !birth ? 0 : smooth(Math.max(0, 1 - lab.sim.step / BIRTH.steps));
+    const left = calm.matches ? 0 : smooth(Math.max(0, 1 - lab.sim.step / BIRTH.steps));
     return left && { far: far * (BIRTH.near / far) ** left, target: renderer.scene.target.map((v, k) => v + (birth[k] - v) * left) };
   }
 
@@ -263,7 +262,8 @@ export class Stage {
   /** Follows the drone under the pointer. Where there is none, goes back to the whole scene. */
   async #pickInSpace(session, e) {
     const { camera, lab, renderer } = session;
-    if (!e && camera.follow) return void (camera.follow = false);
+    const leave = () => ((camera.follow = false), this.onLeave());
+    if (!e && camera.follow) return leave();
     const box = canvas.getBoundingClientRect();
     const pointer = e ? [e.clientX - box.left - box.width / 2, e.clientY - box.top - box.height / 2] : [0, 0];
     const view = this.view(box.width, box.height, 1, this.rooms());
@@ -274,8 +274,8 @@ export class Stage {
       picked: camera.picked,
       follow: view.follow > 0.5,
     });
-    if (best === null) camera.follow = false;
-    else this.#choose(session, best);
+    if (best !== null) this.#choose(session, best);
+    else if (camera.follow) leave();
   }
 
   #choose({ camera, renderer }, agent) {
