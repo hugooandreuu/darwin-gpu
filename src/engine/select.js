@@ -8,7 +8,7 @@ export function fitness(totals, terms, weights) {
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     let f = 0;
-    for (let k = 0; k < terms.length; k++) f += totals[i * terms.length + k] * weights[terms[k]];
+    for (let k = 0; k < terms.length; k++) f += totals[i * terms.length + k] * (weights[terms[k]] ?? 0);
     out[i] = Number.isFinite(f) ? f : -Infinity;
   }
   return out;

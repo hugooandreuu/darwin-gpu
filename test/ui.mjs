@@ -852,6 +852,37 @@ async function link() {
   await ended();
   console.log(`     ${await text('#race-title')}. ${await text('#race-why')}`);
   await escape();
+
+  // The longest name, on the smallest screens and with the form open: the end stays clear of the scoreboard.
+  await open(`#race=${writeLink(brain, { seed: 7, name: 'W'.repeat(24) })}`);
+  await flown();
+  await click('#race-train');
+  await offered();
+  await click('#race-go');
+  await ended();
+  for (const form of [false, true]) {
+    if (form) await click('#race-invite');
+    for (const [width, height] of [[320, 568], [360, 640], [568, 320], [667, 375], [390, 844], [844, 390]]) {
+      await size(width, height, true);
+      await sleep(300);
+      await shot(`longest-${form ? 'form' : 'end'}-${width}x${height}`);
+      const over = await js(`(() => {
+        const box = (e) => { const words = document.createRange(); words.selectNodeContents(e); return words.getBoundingClientRect(); };
+        const seen = (s) => [...document.querySelectorAll(s)].filter((e) => e.checkVisibility());
+        const top = seen('#race-clock, #race-speed, #race-board .name, #race-board .pips, #race-board li > :last-child, #race-tools button').map((e) => [e.id || e.className, box(e)]);
+        const end = seen('#race-title, #race-why, #race-actions button, #race-form > *').map((e) => [e.id || e.tagName, box(e)]);
+        return top.flatMap(([x, a]) => end.filter(([, b]) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom).map(([y]) => x + ' and ' + y)).join();
+      })()`);
+      check(!over && (await fits()), `challenge: at ${width}x${height} the longest name fits${form ? ' with the form open' : ''}. ${over}`);
+    }
+  }
+  await laptop();
+  await escape();
+  await open(challenge);
+  await flown();
+  await click('#race-train');
+  await offered();
+
   // With the training paused nothing else changes, and even so what is said out loud lets go of the rival.
   await click('#front-play');
   const said = await text('#front-status');
@@ -1161,6 +1192,16 @@ async function page() {
   await sleep(500);
   check((await drawing()) !== loaded, 'starting over while paused removes the loaded brain from the drawing');
   await click('#play');
+
+  // What was chosen and not applied goes away too: the panel says what is training.
+  await loadFile(kept);
+  const chosen = () => js(`[...document.querySelectorAll('#experiment button[aria-pressed=true]')].map((e) => e.textContent).join()`);
+  const before = await chosen();
+  await js(sized(4));
+  check((await chosen()) !== before && (await js(`document.querySelector('#pending').checkVisibility()`)), 'a change that costs the training waits');
+  await click('#restart');
+  await sleep(500);
+  check((await chosen()) === before && (await js(`document.querySelectorAll('#brain circle').length === 5 + 8 + 2`)), `starting over also undoes what was not applied. ${await chosen()}`);
 
   // Touching the panel while a file is being read does not lose the file, even if the panel made these brains.
   await js(sized(4));

@@ -71,3 +71,30 @@ test('The circuit of the day is the same all day long, in UTC, and another one t
   assert.equal(daily(day), daily(day + 86399999));
   assert.notEqual(daily(day), daily(day + 86400000));
 });
+
+test('Two tabs add to each other instead of erasing what the other one kept', () => {
+  const storage = memory();
+  const [one, other] = [new Records(() => storage), new Records(() => storage)];
+  one.lap(7, lap(700));
+  one.win(7);
+  other.lap(7, lap(800));
+  other.lap(8, lap(800));
+  other.win(8);
+  other.mute(true);
+  const kept = new Records(() => storage);
+  assert.deepEqual([...kept.laps], [[7, lap(700)], [8, lap(800)]]);
+  assert.deepEqual([kept.streak, kept.muted], [2, true]);
+  one.lose();
+  assert.equal(new Records(() => storage).streak, 0);
+});
+
+test('When the storage is full, nothing of this visit is lost to what it had before', () => {
+  const storage = memory();
+  new Records(() => storage).lap(7, lap(900));
+  const records = new Records(() => ({ ...storage, setItem() { throw new Error('full'); } }));
+  records.lap(7, lap(700));
+  records.win(7);
+  records.lap(8, lap(800));
+  assert.deepEqual([...records.laps], [[7, lap(700)], [8, lap(800)]]);
+  assert.equal(records.streak, 1);
+});

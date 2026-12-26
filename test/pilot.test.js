@@ -1,20 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autopilot, circuit, headingOf, steer, turned } from '../src/ui/pilot.js';
+import { autopilot, headingOf, steer, turned } from '../src/ui/pilot.js';
+import { fly, pointing } from './flying.mjs';
 
-// The physics of envs/drone.js, step by step. The real one runs on the graphics card, and test/gpu flies it.
-function fly(s, orders) {
-  const [DT, G] = [0.02, 9.81];
-  const rates = orders.slice(1).map((v, k) => v * [5, 3, 5][k]);
-  s.spin = s.spin.map((v, k) => v + (rates[k] - v) * 0.25);
-  const h = s.spin.map((v) => 0.5 * DT * v);
-  const [x, y, z, w] = s.att;
-  const q = [w * h[0] + x + y * h[2] - z * h[1], w * h[1] + y + z * h[0] - x * h[2], w * h[2] + z + x * h[1] - y * h[0], w - x * h[0] - y * h[1] - z * h[2]];
-  s.att = q.map((v) => v / Math.hypot(...q));
-  const push = turned(s.att, [0, G * (orders[0] + 1), 0]);
-  s.vel = s.vel.map((v, k) => v + (push[k] - (k === 1 ? G : 0) - 0.35 * v) * DT);
-  s.pos = s.pos.map((v, k) => v + s.vel[k] * DT);
-}
 const start = () => ({ pos: [0, 3, 0], vel: [0, 0, 0], att: [0.1, 0, -0.1, 0.99], spin: [0, 0, 0] });
 const still = { turn: 0, climb: 0, push: 0 };
 const go = (s, wish, steps, each = () => {}) => {
@@ -48,31 +36,6 @@ test('it never turns over or hits the floor, whatever it is told', () => {
     });
 });
 test('someone who only points at the next ring completes the lap', () => {
-  const times = [];
-  for (let course = 1; course <= 40; course++) {
-    const rings = circuit(course);
-    const { at, axis } = rings[0];
-    const half = Math.atan2(axis[0], axis[2]) / 2;
-    const s = { pos: at.map((v, k) => v - axis[k] * 5), vel: [0, 0, 0], att: [0, Math.sin(half), 0, Math.cos(half)], spin: [0, 0, 0] };
-    let [k, heading, step] = [0, 2 * half, 0];
-    for (; k < rings.length && step < 1500; step++) {
-      const ring = rings[k];
-      const to = ring.at.map((v, j) => v - s.pos[j]);
-      const off = Math.atan2(to[0], to[2]) - heading;
-      const away = Math.atan2(Math.sin(off), Math.cos(off));
-      const clamp = (v) => Math.max(-1, Math.min(1, v));
-      const wish = { turn: clamp(-away * 2), climb: clamp(to[1] * 0.6), push: 0 };
-      heading = steer(heading, wish.turn);
-      const before = -to.reduce((sum, v, j) => sum + v * ring.axis[j], 0);
-      fly(s, autopilot(s, heading, wish));
-      const now = s.pos.map((v, j) => v - ring.at[j]);
-      const after = now.reduce((sum, v, j) => sum + v * ring.axis[j], 0);
-      if (before < 0 && after >= 0) {
-        if (Math.hypot(...now) > 1.1) break;
-        k++;
-      }
-    }
-    if (k === rings.length) times.push(step);
-  }
-  assert.ok(times.length >= 36, `${times.length} of 40 circuits`);
+  const laps = Array.from({ length: 40 }, (_, k) => pointing(k + 1)).filter(Boolean);
+  assert.ok(laps.length >= 36, `${laps.length} of 40 circuits`);
 });

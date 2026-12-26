@@ -7,7 +7,7 @@ import { LAP } from './duel.js';
 
 export const TIME = 3000; // steps that a person has to complete the lap: twice as many as a drone
 export const ROUND = { turn: 0.4, climb: 0, push: -1 }; // what it does by itself once the lap is over: a slow turn
-const WAIT = 25; // steps that a crash costs, besides going back to the last ring
+export const WAIT = 25; // steps that a crash costs, besides going back to the last ring
 export const DT = 0.02; // seconds of a step
 export const G = 9.81;
 export const DRAG = 0.35;
@@ -31,12 +31,19 @@ export function hash(a) {
   x ^= x >>> 16;
   return x >>> 0;
 }
+const hash2 = (a, b) => hash(a ^ hash(b + 0x9e3779b9));
 const unit = (h) => (h >>> 8) / 16777216;
+
+/** The circuit that a duel flies with a seed, as start_seed in engine/codegen.js gives it. */
+export const courseOf = (seed) => ((hash2(seed, hash2(0, 0)) >>> 2) | (PHASE.duel << 30)) >>> 0;
+
+/** Where a drone goes back to after a crash: just past the last ring that it crossed. */
+export const backAt = ({ at, axis }) => at.map((v, k) => v + axis[k] * 0.4);
 
 /** The rings of a circuit, as in envs/drone.js: {at: centre, axis: direction in which it is crossed}. */
 export function circuit(course) {
   const places = Array.from({ length: LAP }, (_, k) => {
-    const r = hash(course ^ hash(k + 0x9e3779b9));
+    const r = hash2(course, k);
     const f = [1, 2, 3].map((n) => unit(hash(r + n)) - 0.5);
     const angle = (((k + 0.4 * f[0]) * 2 * Math.PI) / LAP) * (hash(course) & 1 ? 1 : -1);
     const far = 9.5 + 3.5 * f[1];
@@ -185,7 +192,7 @@ export class Pilot {
     this.fell = this.step;
     if (run.rings) {
       const [{ at: from, axis }, { at: to }] = [rings[run.rings - 1], rings[run.rings]];
-      const place = from.map((v, k) => v + axis[k] * 0.4);
+      const place = backAt({ at: from, axis });
       const half = Math.atan2(to[0] - place[0], to[2] - place[2]) / 2;
       const floats = new Float32Array(raw);
       floats.set(place, at.pos / 4);

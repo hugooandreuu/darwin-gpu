@@ -323,4 +323,13 @@ body.front { height: auto; min-height: 100dvh; display: flex; flex-direction: co
   #race-actions button { min-height: 44px; font-size: 16px; }
   #race-actions .main { padding-inline: 18px; font-size: 18px; }
   #race-actions, #race-form { padding-top: 8px; }
+  #race-end:has(#race-form:not([hidden])) { max-width: 100%; }
+}
+/* With no room for everything, the scoreboard goes: the title and the line below say who won, and both times. */
+@media (max-width: 759px) and (max-height: 700px), (orientation: landscape) and (max-height: 520px) {
+  #race:has(#race-form:not([hidden])) #race-top, #race:has(#race-end:not([hidden])) .tag { display: none; }
+}
+@media (max-width: 759px) and (max-height: 600px) { #race-title { font-size: 26px; } }
+@media (orientation: landscape) and (max-height: 380px) {
+  #race:has(#race-end:not([hidden])) #race-top { display: none; }
 }

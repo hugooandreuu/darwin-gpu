@@ -465,6 +465,7 @@ let redraw = () => {
 $('language').onclick = () => {
   setLanguage(language === 'es' ? 'en' : 'es');
   redraw();
+  race.controls.release(); // the mouse is on this button, and that is not a direction
   if (race.flown && race.phase !== 'over') $('race').focus({ preventScroll: true }); // Space is to fly, not to press this again
 };
 $('reload').onclick = () => location.reload();
@@ -481,7 +482,7 @@ $('restart').onclick = () => {
   betweenFrames(async () => {
     const wiped = sessions.get(env.id);
     wiped.lab.restart();
-    Object.assign(wiped, { goal: null, scores: null, champion: null, loaded: null });
+    Object.assign(wiped, { goal: null, scores: null, champion: null, loaded: null, draft: null });
     showAll();
   });
 };

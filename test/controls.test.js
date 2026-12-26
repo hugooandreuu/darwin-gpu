@@ -296,3 +296,22 @@ test('gamepad reads safely when missing or null, and only takes over when active
 
   env.restore();
 });
+
+test('a page that is not allowed to read gamepads flies without them', () => {
+  const env = setup({ getGamepads: () => { throw new DOMException('denied', 'SecurityError'); } });
+  env.controls.start();
+  assert.deepEqual(env.controls.read(0.016), { turn: 0, climb: 0, push: 0 });
+  env.restore();
+});
+
+test('the mouse lets go too when the window loses the focus', () => {
+  const env = setup();
+  env.controls.start();
+  env.win.dispatchEvent(makeEvent('pointerdown', { pointerType: 'mouse', buttons: 1, clientX: 900, clientY: 100 }));
+  assert.ok(env.controls.read(0.016).turn > 0);
+  env.win.dispatchEvent(new Event('blur'));
+  assert.deepEqual(env.controls.read(0.016), { turn: 0, climb: 0, push: 0 });
+  env.win.dispatchEvent(makeEvent('pointermove', { pointerType: 'mouse', buttons: 0, clientX: 900, clientY: 400 }));
+  assert.ok(env.controls.read(0.016).turn > 0, 'moving it again flies again');
+  env.restore();
+});

@@ -7,14 +7,15 @@ export class Sound {
   /** @param muted whether it starts silent */
   constructor(muted) {
     this.muted = muted;
-    // Nothing moves in a hidden page, so the motor would stay on one note.
+    // In a hidden page nothing moves, and the motor would stay on one note. Nor does it sound while someone is in another window.
     document.addEventListener('visibilitychange', () => this.#wake());
+    for (const type of ['blur', 'focus']) window.addEventListener(type, () => ((this.away = type === 'blur'), this.#wake()));
   }
 
-  /** Lets it sound only while it is wanted and the page is on screen. A browser may refuse, and then there is no sound. */
+  /** Lets it sound only while it is wanted and someone is on the page. A browser may refuse, and then there is no sound. */
   #wake() {
     const { context } = this;
-    (this.wanted && !document.hidden ? context?.resume() : context?.suspend())?.catch(() => {});
+    (this.wanted && !this.away && !document.hidden ? context?.resume() : context?.suspend())?.catch(() => {});
   }
 
   /** Call it from a click or a key: before one, browsers allow no sound. */

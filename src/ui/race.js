@@ -10,7 +10,7 @@ import { CANDIDATES, CIRCUITS, ENOUGH, LAP, LIMIT, Tryout, better, fly, haste, j
 import { SECOND } from './front.js';
 import { GENERATIONS, HOUSE } from './house.js';
 import { local, t } from './i18n.js';
-import { lapFrom, layLap, readLap, writeLap } from './lap.js';
+import { lapFrom, layLap, possible, readLap, writeLap } from './lap.js';
 import { LinkError, readLink, writeLink } from './link.js';
 import { CRUISE, FAST, Pilot, ROUND, TIME } from './pilot.js';
 import { Records, daily } from './records.js';
@@ -142,6 +142,7 @@ export class Race {
   open(text) {
     try {
       this.rival = text.startsWith('lap') ? { ...readLap(text), lap: true } : readLink(text);
+      if (this.rival.lap && !possible(this.rival)) throw new LinkError('damaged');
     } catch (error) {
       if (!(error instanceof LinkError)) throw error;
       this.forget();

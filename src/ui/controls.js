@@ -54,7 +54,11 @@ export function limit(dx, dy, reach) {
 
 /** The first gamepad someone is touching, or null. */
 function readPad() {
-  for (const pad of navigator.getGamepads?.() ?? []) {
+  let pads = [];
+  try {
+    pads = navigator.getGamepads?.() ?? [];
+  } catch {} // the page is not allowed to read them
+  for (const pad of pads) {
     if (!pad?.connected) continue;
     const turn = curve(pad.axes[0] ?? 0, PAD_DEAD);
     const climb = curve(-(pad.axes[1] ?? 0), PAD_DEAD);
@@ -100,8 +104,8 @@ export class Controls {
     const on = (target, type, handle) => target.addEventListener(type, handle, { signal });
     on(window, 'keydown', (e) => this.#onKeyDown(e));
     on(window, 'keyup', (e) => this.#keys.delete(e.code));
-    on(window, 'blur', () => this.#releaseAll());
-    on(document, 'visibilitychange', () => document.hidden && this.#releaseAll());
+    on(window, 'blur', () => this.release());
+    on(document, 'visibilitychange', () => document.hidden && this.release());
     on(window, 'pointermove', (e) => this.#onMouseMove(e));
     on(window, 'pointerdown', (e) => this.#onMouseDown(e));
     on(window, 'pointerup', (e) => this.#onMouseUp(e));
@@ -116,9 +120,7 @@ export class Controls {
     if (!this.#running) return;
     this.#running = false;
     this.#listeners.abort();
-    this.#releaseAll();
-    this.#mousePos = null;
-    this.#mouseTravel = 0;
+    this.release();
     this.#keyed = false;
     this.#padActive = false;
   }
@@ -143,10 +145,13 @@ export class Controls {
     this.#say(next);
   }
 
-  #releaseAll() {
+  /** Lets go of everything, until someone touches something again. */
+  release() {
     this.#keys.clear();
     this.#keyState = { turn: 0, climb: 0, push: 0 };
     this.#mouseButtons = 0;
+    this.#mousePos = null;
+    this.#mouseTravel = 0;
     this.#stickId = null;
     this.#boostIds.clear();
     this.stick = null;

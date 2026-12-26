@@ -6,7 +6,8 @@ import drone from '../src/envs/drone.js';
 import { LinkError } from '../src/ui/link.js';
 import { turned } from '../src/ui/pilot.js';
 import { alphabet, changesOfOneCharacter, decode, fails, LONG_NAME, sign as signed } from './links.mjs';
-import { lapFrom, layLap, readLap, writeLap } from '../src/ui/lap.js';
+import { lapFrom, layLap, possible, readLap, writeLap } from '../src/ui/lap.js';
+import { pointing } from './flying.mjs';
 
 const layout = stateLayout(drone.state);
 const words = layout.stride / 4;
@@ -322,4 +323,40 @@ test('layLap keeps up axis pointing up and forward aligned during straight level
     assert.ok(ahead[2] > 0.95, `ahead.z too low at step ${s}: ${ahead[2]}`);
     assert.ok(Math.abs(floats[base + layout.at.vel / 4 + 2] - 5) < 1e-4);
   }
+});
+
+test('a lap that was flown is possible, also with a crash, and still is after travelling in a link', () => {
+  let [flown, crashed] = [0, 0];
+  for (let seed = 1; seed <= 15; seed++) for (const push of [-0.4, 0, 0.5]) for (const falls of [-1, 40, 41, 42, 43, 44, 200, 333]) {
+    const lap = pointing(seed, { push, falls });
+    if (!lap) continue;
+    // Nobody can fall right after a ring: they are all more than half a metre above the ground.
+    if (lap.crossed.some((step) => step < falls && step > falls - 5)) continue;
+    flown++;
+    crashed += falls > 0;
+    assert.ok(possible(readLap(writeLap(lap))), `seed ${seed}, push ${push}, falls at ${falls}`);
+  }
+  assert.ok(flown > 200 && crashed > 150, `${flown} laps, ${crashed} with a crash`);
+});
+
+test('a lap that no drone could have flown is not possible', () => {
+  const lap = pointing(7);
+  const { points, crossed } = lap;
+  assert.ok(possible(lap));
+  const changed = (change) => { const copy = points.slice(); change(copy); return copy; };
+  const still = { seed: 7, crossed: [1, 2, 3, 4, 5, 6, 7, 8], points: new Float32Array(9) };
+  const wrong = {
+    'it never moves': still,
+    'it never moves from the start': { ...still, points: Float32Array.from({ length: 9 }, (_, k) => points[k % 3]) },
+    'another circuit': { ...lap, seed: 8 },
+    'rings crossed before getting there': { ...lap, crossed: crossed.map((step) => step - 20) },
+    'one ring is missed': { ...lap, points: changed((p) => { for (let k = Math.floor(crossed[3] / 5) - 3; k < crossed[3] / 5 + 3; k++) p[k * 3 + 1] += 3; }) },
+    'it goes too fast': { seed: 7, crossed: crossed.map((step) => Math.ceil(step / 10) * 5), points: points.filter((_, k) => Math.floor(k / 3) % 2 === 0) },
+    'it jumps ahead': { ...lap, points: changed((p) => p.copyWithin(60, 90)) },
+  };
+  for (const [why, bad] of Object.entries(wrong)) assert.ok(!possible(bad), why);
+  assert.ok(possible(readLap(writeLap(pointing(7, { falls: 200 })))));
+  const hurried = pointing(7, { falls: 200 });
+  const at = Math.ceil(200 / 5) * 3;
+  assert.ok(!possible({ ...hurried, points: Float32Array.from([...hurried.points.subarray(0, at + 3), ...hurried.points.subarray(at + 15)]) , crossed: hurried.crossed.map((step) => (step > 200 ? step - 20 : step)) }), 'after a crash it does not wait');
 });

@@ -2,7 +2,7 @@
 import { varint } from '../engine/onnx.js';
 import { LAP } from './duel.js';
 import { LinkError, MAX_NAME_BYTES, nameBytes, openLink, readName, sealLink } from './link.js';
-import { cross, dot, DRAG, DT, G, unitOf } from './pilot.js';
+import { backAt, circuit, courseOf, cross, dot, DRAG, DT, G, unitOf, WAIT } from './pilot.js';
 
 const KIND = 'lap';
 const EVERY = 5; // steps between stored positions
@@ -10,7 +10,10 @@ const MAX_STEP = 3000;
 const MAX_POINTS = Math.ceil(MAX_STEP / EVERY) + 1;
 const QUANT = 0.02; // 2 cm per unit, so rounding error stays within 1 cm
 const MAX_Q = 2000; // units from the centre, and above the ground: 40 m
-const JUMP = 1.5; // metres between samples: a restart after a crash, not smooth flight
+const JUMP = 1.1; // metres between samples: a restart after a crash, not smooth flight, which never goes over 0.95
+const START = 1.5; // metres from the middle of the start, at most
+const NEAR = 0.05; // metres: the same place, after rounding
+const HOLE = 1.3; // metres from the centre of a ring at the step that crosses it: its hole, and what is lost between samples
 const MIN_SPEED = 0.3; // m/s: below this, keep the previous heading
 const ACC_SMOOTH = 0.2;
 const HEADER_FIXED = 4 + 2 + 2; // seed + name length + point count
@@ -142,6 +145,34 @@ export function readLap(text) {
   }
   if (state.at !== end) throw new LinkError('damaged');
   return { seed, name, crossed, points };
+}
+
+/**
+ * Whether a drone could have flown this lap: it starts where its circuit does, goes no faster than a drone, crosses each
+ * ring when it says, and after a crash it waits at the last one. A lap put together with care still passes: only flying
+ * it again, order by order, would tell.
+ */
+export function possible({ seed, crossed, points }) {
+  const rings = circuit(courseOf(seed));
+  const point = (k) => points.subarray(k * 3, k * 3 + 3);
+  const apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const n = points.length / 3;
+  const [{ at, axis }] = rings;
+  if (apart(point(0), at.map((v, k) => v - 5 * axis[k])) > START) return false;
+
+  for (let k = 0; k + 1 < n; k++) {
+    if (apart(point(k), point(k + 1)) <= JUMP) continue;
+    const past = crossed.filter((step) => step <= k * EVERY).length;
+    if (apart(point(k + 1), past ? backAt(rings[past - 1]) : point(0)) > NEAR) return false;
+    for (let later = k + 2; later <= k + WAIT / EVERY && later < n; later++) if (apart(point(later), point(k + 1)) > NEAR) return false;
+  }
+  return crossed.every((step, ring) => {
+    const k = Math.ceil(step / EVERY) - 1;
+    const [a, b] = [point(k), point(k + 1)];
+    const off = rings[ring].at.map((v, c) => a[c] + (b[c] - a[c]) * (step / EVERY - k) - v);
+    const past = dot(off, rings[ring].axis);
+    return Math.abs(past) < 0.3 && Math.hypot(...off) < HOLE && dot(b, rings[ring].axis) > dot(a, rings[ring].axis);
+  });
 }
 
 function quatFromBasis([m00, m10, m20], [m01, m11, m21], [m02, m12, m22]) {

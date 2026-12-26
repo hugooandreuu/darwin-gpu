@@ -16,10 +16,16 @@ export class Records {
   /** @param storage () => where it is kept, as localStorage. It may not be allowed: then all this lasts as long as the page. */
   constructor(storage = () => localStorage) {
     this.storage = storage;
-    let kept = null;
+    this.#read(null);
+  }
+
+  /** Takes what is kept now, which another tab may have changed. If there is nothing, it stays with `kept`. */
+  #read(kept = this) {
+    if (this.alone) return;
     try {
-      kept = JSON.parse(storage().getItem(PLACE));
+      kept = JSON.parse(this.storage().getItem(PLACE)) ?? kept;
     } catch {} // not allowed, or not ours
+    if (kept === this) return;
     const laps = Array.isArray(kept?.laps) ? kept.laps.filter((lap) => Array.isArray(lap) && isSeed(lap[0]) && isLap(lap[1])).slice(-KEPT) : [];
     this.laps = new Map(laps); // circuit → step at which each ring was crossed in the best lap
     this.won = Array.isArray(kept?.won) ? [...new Set(kept.won.filter(isSeed))] : []; // circuits won since the last defeat
@@ -29,11 +35,14 @@ export class Records {
   #keep() {
     try {
       this.storage().setItem(PLACE, JSON.stringify({ laps: [...this.laps].slice(-KEPT), won: this.won, muted: this.muted }));
-    } catch {} // not allowed, or full
+    } catch {
+      this.alone = true; // not allowed, or full: from now on, what counts is what this tab has
+    }
   }
 
   /** Writes down a complete lap, if there is no better one on that circuit. */
   lap(seed, crossed) {
+    this.#read();
     if (this.laps.get(seed)?.at(-1) <= crossed.at(-1)) return;
     this.laps.delete(seed); // so that it goes last, with the newest
     this.laps.set(seed, [...crossed]);
@@ -46,15 +55,18 @@ export class Records {
 
   /** The same circuit counts only once. */
   win(seed) {
+    this.#read();
     if (!this.won.includes(seed)) this.won.push(seed);
     this.#keep();
   }
   lose() {
+    this.#read();
     this.won = [];
     this.#keep();
   }
 
   mute(muted) {
+    this.#read();
     this.muted = muted;
     this.#keep();
   }
